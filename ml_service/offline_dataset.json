@@ -1,0 +1,436 @@
+{
+  "transitions": [
+    {
+      "state": {
+        "slack": 0.000003891482494395859,
+        "headroom": 0.1645,
+        "growth_idx": 1.0221044505936159,
+        "cpu_util": 0
+      },
+      "action": 3,
+      "reward": 4.565217391304346,
+      "next": {
+        "slack": 0.000003891482494395859,
+        "headroom": 0.10869565217391308,
+        "growth_idx": 1.0446975079232772,
+        "cpu_util": 0
+      },
+      "done": false,
+      "month": 1
+    },
+    {
+      "state": {
+        "slack": 0.000003891482494395859,
+        "headroom": 0.10869565217391308,
+        "growth_idx": 1.0446975079232772,
+        "cpu_util": 0
+      },
+      "action": 0,
+      "reward": 1.489361702127658,
+      "next": {
+        "slack": 0.0012046420873657838,
+        "headroom": 0.17021276595744683,
+        "growth_idx": 1.0677899723724409,
+        "cpu_util": 0
+      },
+      "done": false,
+      "month": 2
+    },
+    {
+      "state": {
+        "slack": 0.0012046420873657838,
+        "headroom": 0.17021276595744683,
+        "growth_idx": 1.0677899723724409,
+        "cpu_util": 0
+      },
+      "action": 0,
+      "reward": 1.6666666666666625,
+      "next": {
+        "slack": 0.0023937811463500226,
+        "headroom": 0.16666666666666674,
+        "growth_idx": 1.091392883061106,
+        "cpu_util": 0
+      },
+      "done": false,
+      "month": 3
+    },
+    {
+      "state": {
+        "slack": 0.0023937811463500226,
+        "headroom": 0.16666666666666674,
+        "growth_idx": 1.091392883061106,
+        "cpu_util": 0
+      },
+      "action": 2,
+      "reward": -11.122448979591832,
+      "next": {
+        "slack": 0,
+        "headroom": 0.12244897959183665,
+        "growth_idx": 1.115517523122954,
+        "cpu_util": 0
+      },
+      "done": false,
+      "month": 4
+    },
+    {
+      "state": {
+        "slack": 0,
+        "headroom": 0.12244897959183665,
+        "growth_idx": 1.115517523122954,
+        "cpu_util": 0
+      },
+      "action": 1,
+      "reward": -11.999999999999995,
+      "next": {
+        "slack": 0,
+        "headroom": 0.1399999999999999,
+        "growth_idx": 1.140175425099138,
+        "cpu_util": 0
+      },
+      "done": false,
+      "month": 5
+    },
+    {
+      "state": {
+        "slack": 0,
+        "headroom": 0.1399999999999999,
+        "growth_idx": 1.140175425099138,
+        "cpu_util": 0
+      },
+      "action": 1,
+      "reward": -12.843137254901967,
+      "next": {
+        "slack": 0,
+        "headroom": 0.15686274509803932,
+        "growth_idx": 1.1653783764512968,
+        "cpu_util": 0
+      },
+      "done": false,
+      "month": 6
+    },
+    {
+      "state": {
+        "slack": 0,
+        "headroom": 0.15686274509803932,
+        "growth_idx": 1.1653783764512968,
+        "cpu_util": 0
+      },
+      "action": 2,
+      "reward": -10.76923076923077,
+      "next": {
+        "slack": 0,
+        "headroom": 0.11538461538461542,
+        "growth_idx": 1.1911384251964325,
+        "cpu_util": 0
+      },
+      "done": false,
+      "month": 7
+    },
+    {
+      "state": {
+        "slack": 0,
+        "headroom": 0.11538461538461542,
+        "growth_idx": 1.1911384251964325,
+        "cpu_util": 0
+      },
+      "action": 1,
+      "reward": -12.547169811320753,
+      "next": {
+        "slack": 0,
+        "headroom": 0.15094339622641506,
+        "growth_idx": 1.2174678856663446,
+        "cpu_util": 0
+      },
+      "done": false,
+      "month": 8
+    },
+    {
+      "state": {
+        "slack": 0,
+        "headroom": 0.15094339622641506,
+        "growth_idx": 1.2174678856663446,
+        "cpu_util": 0
+      },
+      "action": 0,
+      "reward": -14.090909090909093,
+      "next": {
+        "slack": 0,
+        "headroom": 0.18181818181818188,
+        "growth_idx": 1.2443793443943703,
+        "cpu_util": 0
+      },
+      "done": false,
+      "month": 9
+    },
+    {
+      "state": {
+        "slack": 0,
+        "headroom": 0.18181818181818188,
+        "growth_idx": 1.2443793443943703,
+        "cpu_util": 0
+      },
+      "action": 3,
+      "reward": -10.357142857142861,
+      "next": {
+        "slack": 0,
+        "headroom": 0.1071428571428572,
+        "growth_idx": 1.2718856661322515,
+        "cpu_util": 0
+      },
+      "done": false,
+      "month": 10
+    },
+    {
+      "state": {
+        "slack": 0,
+        "headroom": 0.1071428571428572,
+        "growth_idx": 1.2718856661322515,
+        "cpu_util": 0
+      },
+      "action": 1,
+      "reward": -12.017543859649123,
+      "next": {
+        "slack": 0,
+        "headroom": 0.14035087719298245,
+        "growth_idx": 1.3,
+        "cpu_util": 0
+      },
+      "done": false,
+      "month": 11
+    },
+    {
+      "state": {
+        "slack": 0,
+        "headroom": 0.14035087719298245,
+        "growth_idx": 1.3,
+        "cpu_util": 0
+      },
+      "action": 2,
+      "reward": -11.034482758620685,
+      "next": {
+        "slack": 0,
+        "headroom": 0.1206896551724137,
+        "growth_idx": 1.3287357857717006,
+        "cpu_util": 0
+      },
+      "done": false,
+      "month": 12
+    },
+    {
+      "state": {
+        "slack": 0,
+        "headroom": 0.1206896551724137,
+        "growth_idx": 1.3287357857717006,
+        "cpu_util": 0
+      },
+      "action": 3,
+      "reward": -10.000000000000004,
+      "next": {
+        "slack": 0,
+        "headroom": 0.10000000000000009,
+        "growth_idx": 1.3581067603002603,
+        "cpu_util": 0
+      },
+      "done": false,
+      "month": 13
+    },
+    {
+      "state": {
+        "slack": 0,
+        "headroom": 0.10000000000000009,
+        "growth_idx": 1.3581067603002603,
+        "cpu_util": 0
+      },
+      "action": 0,
+      "reward": -14.016393442622949,
+      "next": {
+        "slack": 0,
+        "headroom": 0.180327868852459,
+        "growth_idx": 1.3881269640841731,
+        "cpu_util": 0
+      },
+      "done": false,
+      "month": 14
+    },
+    {
+      "state": {
+        "slack": 0,
+        "headroom": 0.180327868852459,
+        "growth_idx": 1.3881269640841731,
+        "cpu_util": 0
+      },
+      "action": 1,
+      "reward": -12.258064516129037,
+      "next": {
+        "slack": 0,
+        "headroom": 0.14516129032258074,
+        "growth_idx": 1.4188107479794378,
+        "cpu_util": 0
+      },
+      "done": false,
+      "month": 15
+    },
+    {
+      "state": {
+        "slack": 0,
+        "headroom": 0.14516129032258074,
+        "growth_idx": 1.4188107479794378,
+        "cpu_util": 0
+      },
+      "action": 3,
+      "reward": -9.6875,
+      "next": {
+        "slack": 0,
+        "headroom": 0.09375,
+        "growth_idx": 1.45017278005984,
+        "cpu_util": 0
+      },
+      "done": false,
+      "month": 16
+    },
+    {
+      "state": {
+        "slack": 0,
+        "headroom": 0.09375,
+        "growth_idx": 1.45017278005984,
+        "cpu_util": 0
+      },
+      "action": 0,
+      "reward": -13.461538461538465,
+      "next": {
+        "slack": 0,
+        "headroom": 0.1692307692307693,
+        "growth_idx": 1.4822280526288796,
+        "cpu_util": 0
+      },
+      "done": false,
+      "month": 17
+    },
+    {
+      "state": {
+        "slack": 0,
+        "headroom": 0.1692307692307693,
+        "growth_idx": 1.4822280526288796,
+        "cpu_util": 0
+      },
+      "action": 1,
+      "reward": -12.57575757575758,
+      "next": {
+        "slack": 0,
+        "headroom": 0.1515151515151516,
+        "growth_idx": 1.5149918893866858,
+        "cpu_util": 0
+      },
+      "done": false,
+      "month": 18
+    },
+    {
+      "state": {
+        "slack": 0,
+        "headroom": 0.1515151515151516,
+        "growth_idx": 1.5149918893866858,
+        "cpu_util": 0
+      },
+      "action": 2,
+      "reward": -10.882352941176471,
+      "next": {
+        "slack": 0,
+        "headroom": 0.11764705882352944,
+        "growth_idx": 1.5484799527553625,
+        "cpu_util": 0
+      },
+      "done": false,
+      "month": 19
+    },
+    {
+      "state": {
+        "slack": 0,
+        "headroom": 0.11764705882352944,
+        "growth_idx": 1.5484799527553625,
+        "cpu_util": 0
+      },
+      "action": 3,
+      "reward": -10.072463768115941,
+      "next": {
+        "slack": 0,
+        "headroom": 0.10144927536231885,
+        "growth_idx": 1.582708251366248,
+        "cpu_util": 0
+      },
+      "done": false,
+      "month": 20
+    },
+    {
+      "state": {
+        "slack": 0,
+        "headroom": 0.10144927536231885,
+        "growth_idx": 1.582708251366248,
+        "cpu_util": 0
+      },
+      "action": 1,
+      "reward": -12.042253521126762,
+      "next": {
+        "slack": 0,
+        "headroom": 0.14084507042253525,
+        "growth_idx": 1.6176931477126815,
+        "cpu_util": 0
+      },
+      "done": false,
+      "month": 21
+    },
+    {
+      "state": {
+        "slack": 0,
+        "headroom": 0.14084507042253525,
+        "growth_idx": 1.6176931477126815,
+        "cpu_util": 0
+      },
+      "action": 1,
+      "reward": -12.638888888888884,
+      "next": {
+        "slack": 0,
+        "headroom": 0.15277777777777768,
+        "growth_idx": 1.6534513659719274,
+        "cpu_util": 0
+      },
+      "done": false,
+      "month": 22
+    },
+    {
+      "state": {
+        "slack": 0,
+        "headroom": 0.15277777777777768,
+        "growth_idx": 1.6534513659719274,
+        "cpu_util": 0
+      },
+      "action": 3,
+      "reward": -9.729729729729726,
+      "next": {
+        "slack": 0,
+        "headroom": 0.09459459459459452,
+        "growth_idx": 1.6900000000000002,
+        "cpu_util": 0
+      },
+      "done": false,
+      "month": 23
+    },
+    {
+      "state": {
+        "slack": 0,
+        "headroom": 0.09459459459459452,
+        "growth_idx": 1.6900000000000002,
+        "cpu_util": 0
+      },
+      "action": 2,
+      "reward": -10.921052631578949,
+      "next": {
+        "slack": 0,
+        "headroom": 0.11842105263157898,
+        "growth_idx": 1.7273565215032112,
+        "cpu_util": 0
+      },
+      "done": true,
+      "month": 24
+    }
+  ]
+}

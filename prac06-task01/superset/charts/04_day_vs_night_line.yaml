@@ -1,0 +1,55 @@
+slice_name: "День против ночи по месяцам"
+description: null
+certified_by: null
+certification_details: null
+viz_type: echarts_timeseries_line
+params:
+  adhoc_filters: []
+  annotation_layers: []
+  color_scheme: supersetColors
+  comparison_type: values
+  extra_form_data: {}
+  forecastInterval: 0.8
+  forecastPeriods: 10
+  groupby: []
+  legendOrientation: top
+  legendType: scroll
+  markerSize: 6
+  metrics:
+  - day_kwh
+  - night_kwh
+  only_total: true
+  opacity: 0.2
+  order_desc: true
+  rich_tooltip: true
+  row_limit: 10000
+  seriesType: line
+  show_empty_columns: true
+  show_legend: true
+  sort_series_type: sum
+  time_grain_sqla: P1M
+  time_range: No filter
+  tooltipTimeFormat: smart_date
+  truncateXAxis: true
+  truncate_metric: true
+  viz_type: echarts_timeseries_line
+  x_axis: month
+  x_axis_sort_asc: true
+  x_axis_sort_series: name
+  x_axis_sort_series_ascending: true
+  x_axis_time_format: smart_date
+  x_axis_title: "Месяц"
+  x_axis_title_margin: 30
+  y_axis_bounds:
+  - null
+  - null
+  y_axis_format: SMART_NUMBER
+  y_axis_title: "кВт·ч"
+  y_axis_title_margin: 40
+  y_axis_title_position: Left
+  datasource: 1__table
+query_context: null
+cache_timeout: null
+uuid: 6a1e6b7c-1c21-4a21-9a21-000000000104
+version: 1.0.0
+dataset_uuid: 6a1e6b7c-1c12-4a12-9a12-000000000002

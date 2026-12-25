@@ -1,0 +1,54 @@
+// gRPC-контракт между Go-оркестратором (стенд емкости) и Python-микросервисом
+// (RL-агент CQL). Блок 7: ML/RL Adapter & Policy Update.
+syntax = "proto3";
+
+package capacity;
+
+option go_package = "github.com/mgfallen/init-capacity-planner/api/gen;capacity";
+
+// CapacityAgent — сервис корректировки базового вектора ресурсов.
+service CapacityAgent {
+  // Adjust принимает базовый вектор, результаты микро-теста и целевую
+  // задержку SLA, возвращает скорректированный финальный вектор.
+  rpc Adjust(AdjustRequest) returns (AdjustResponse) {}
+}
+
+// ResourceVector — аппаратный профиль PostgreSQL-инстанса.
+message ResourceVector {
+  int64 vcpu = 1;
+  int64 ram_mb = 2;
+  int64 disk_gb = 3;
+  int64 disk_iops = 4;
+  double disk_throughput_mbps = 5;
+  double wal_rate_mbs = 6;
+}
+
+// TestMetrics — результаты эфемерного микро-теста (Блок 5), вход функции
+// награды RL-агента.
+message TestMetrics {
+  double p95_latency_ms = 1;
+  double cpu_util_percent = 2;
+  double ram_usage_percent = 3;
+  double cache_hit_ratio = 4;
+  double qps = 5;
+  double tx_throughput = 6;
+  double mean_latency_ms = 7;
+  double errors_pct = 8;
+}
+
+// AdjustRequest — состояние среды для RL-агента.
+message AdjustRequest {
+  ResourceVector base = 1;
+  TestMetrics metrics = 2;
+  double target_p95_latency_ms = 3;
+  double upscaled_p95_latency_ms = 4;
+}
+
+// AdjustResponse — финальный верифицированный вектор ресурсов (Блок 8).
+message AdjustResponse {
+  ResourceVector final = 1;
+  double reward = 2;
+  repeated string applied_safety_overrides = 3;
+  string policy_note = 4;
+  bool valid = 5;
+}

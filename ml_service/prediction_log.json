@@ -1,0 +1,21 @@
+{
+  "state_features": [
+    0.2,
+    0.1645,
+    1.0,
+    0.6
+  ],
+  "chosen_ratio": 0.55,
+  "q_values": [
+    -23.1,
+    -17.112,
+    -17.873,
+    -9.112
+  ],
+  "base_vcpu": 404,
+  "final_vcpu": 441,
+  "final_ram_mb": 60482,
+  "final_disk_gb": 30420,
+  "opf": 0.0916,
+  "note": "обучен на реальном офлайн-датасете (multi-step среда, done=учтён)"
+}

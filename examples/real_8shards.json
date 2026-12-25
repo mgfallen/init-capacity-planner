@@ -1,0 +1,8 @@
+{
+  "shards": 8,
+  "target_p95_ms": 100,
+  "per_node": {"vcpu": 16, "ram_gb": 128, "disk_gb": 320},
+  "cluster": {"vcpu": 128, "ram_gb": 1024, "disk_gb": 2560},
+  "p95_ms": 21.2,
+  "cpu_util_pct": 54.5
+}

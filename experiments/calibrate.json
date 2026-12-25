@@ -1,0 +1,44 @@
+{
+  "cores_sweep": [
+    {
+      "cores": 2,
+      "p95_ms": 8.25495,
+      "mean_ms": 5.003,
+      "tps": 6396.693241,
+      "cpu_util_pct": 9.966561833333333e-8,
+      "ram_util_pct": 37.800343831380204,
+      "cache_hit": 0,
+      "pred_p95_ms": 5.008042346824876,
+      "pred_sla_met": true
+    },
+    {
+      "cores": 4,
+      "p95_ms": 3.53265,
+      "mean_ms": 2.141,
+      "tps": 14942.94479,
+      "cpu_util_pct": 9.983645750000001e-8,
+      "ram_util_pct": 46.527099609375,
+      "cache_hit": 0,
+      "pred_p95_ms": 2.2303292899661358,
+      "pred_sla_met": true
+    },
+    {
+      "cores": 8,
+      "p95_ms": 1.9271999999999998,
+      "mean_ms": 1.168,
+      "tps": 27387.73597,
+      "cpu_util_pct": 8.475463333333334e-8,
+      "ram_util_pct": 58.4320068359375,
+      "cache_hit": 0,
+      "pred_p95_ms": 1.315968894921928,
+      "pred_sla_met": true
+    }
+  ],
+  "USL": {
+    "Sigma": 0.35079612568413976,
+    "Kappa": -0.02834087319774765,
+    "OK": true
+  },
+  "Recommended": 2,
+  "TargetP95": 100
+}

@@ -1,0 +1,14 @@
+database_name: "Energosbyt ClickHouse — тренды (вариант 01)"
+sqlalchemy_uri: clickhousedb://default@energosbyt_ch1:8123/energosbyt?prefer_column_name_to_alias=1
+cache_timeout: null
+expose_in_sqllab: true
+allow_run_async: false
+allow_ctas: true
+allow_cvas: true
+allow_dml: true
+allow_file_upload: false
+extra: {}
+impersonate_user: false
+configuration_method: sqlalchemy_form
+uuid: 6a1e6b7c-1c11-4a11-9a11-000000000001
+version: 1.0.0

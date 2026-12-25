@@ -1,0 +1,72 @@
+slice_name: "Сезонность: среднее потребление по месяцу года"
+description: null
+certified_by: null
+certification_details: null
+viz_type: echarts_timeseries_bar
+params:
+  datasource: 1__table
+  viz_type: echarts_timeseries_bar
+  slice_id: 6
+  x_axis: month_no
+  xAxisForceCategorical: true
+  x_axis_sort: month_no
+  x_axis_sort_asc: true
+  metrics:
+  - avg_month_kwh
+  groupby: []
+  adhoc_filters: []
+  group_others_when_limit_reached: false
+  row_limit: 12
+  truncate_metric: true
+  show_empty_columns: false
+  comparison_type: values
+  annotation_layers: []
+  forecastEnabled: false
+  forecastPeriods: 10
+  forecastInterval: 0.8
+  orientation: vertical
+  x_axis_title: "Номер месяца в году"
+  x_axis_title_margin: 30
+  y_axis_title: "кВт·ч"
+  y_axis_title_margin: 40
+  y_axis_title_position: Left
+  sort_series_type: sum
+  sort_series_ascending: true
+  color_scheme: supersetColors
+  time_shift_color: true
+  show_value: true
+  only_total: true
+  percentage_threshold: 0
+  color_by_primary_axis: false
+  minorTicks: false
+  zoomable: false
+  show_legend: false
+  legendType: scroll
+  legendOrientation: top
+  x_axis_time_format: smart_date
+  x_axis_number_format: ~g
+  xAxisLabelRotation: 0
+  xAxisLabelInterval: 0
+  y_axis_format: SMART_NUMBER
+  logAxis: false
+  minorSplitLine: false
+  truncateYAxis: false
+  y_axis_bounds:
+  - null
+  - null
+  truncateXAxis: false
+  force_max_interval: false
+  rich_tooltip: true
+  showTooltipTotal: true
+  showTooltipPercentage: false
+  tooltipSortByMetric: false
+  tooltipTimeFormat: smart_date
+  echart_options: '{}'
+  extra_form_data: {}
+  dashboards:
+  - 1
+query_context: null
+cache_timeout: null
+uuid: 6a1e6b7c-1c21-4a21-9a21-000000000106
+version: 1.0.0
+dataset_uuid: 6a1e6b7c-1c12-4a12-9a12-000000000002

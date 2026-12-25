@@ -1,0 +1,94 @@
+{
+  "records": [
+    {
+      "profile": "05-read-heavy-oltp",
+      "cores": 2,
+      "load_ratio": 1.5,
+      "tps": 6059.794554,
+      "p95_ms": 13.06965,
+      "cpu_util": 9.936701166666667e-8,
+      "ram_util": 37.80924479166667,
+      "cache_hit": 0
+    },
+    {
+      "profile": "05-read-heavy-oltp",
+      "cores": 2,
+      "load_ratio": 1,
+      "tps": 6297.599131,
+      "p95_ms": 8.38365,
+      "cpu_util": 9.943910833333333e-8,
+      "ram_util": 37.711334228515625,
+      "cache_hit": 0
+    },
+    {
+      "profile": "05-read-heavy-oltp",
+      "cores": 2,
+      "load_ratio": 0.5,
+      "tps": 6387.025524,
+      "p95_ms": 4.133249999999999,
+      "cpu_util": 1.0023303833333334e-7,
+      "ram_util": 37.690989176432296,
+      "cache_hit": 0
+    },
+    {
+      "profile": "05-read-heavy-oltp",
+      "cores": 4,
+      "load_ratio": 1.5,
+      "tps": 14220.687884,
+      "p95_ms": 5.56875,
+      "cpu_util": 9.966024083333333e-8,
+      "ram_util": 46.34246826171875,
+      "cache_hit": 0
+    },
+    {
+      "profile": "05-read-heavy-oltp",
+      "cores": 4,
+      "load_ratio": 0.5,
+      "tps": 14495.012516,
+      "p95_ms": 1.8216,
+      "cpu_util": 9.997500583333333e-8,
+      "ram_util": 45.38675944010417,
+      "cache_hit": 0
+    },
+    {
+      "profile": "05-read-heavy-oltp",
+      "cores": 4,
+      "load_ratio": 1,
+      "tps": 14981.801447,
+      "p95_ms": 3.5244,
+      "cpu_util": 9.987204083333335e-8,
+      "ram_util": 46.2005615234375,
+      "cache_hit": 0
+    },
+    {
+      "profile": "05-read-heavy-oltp",
+      "cores": 8,
+      "load_ratio": 0.5,
+      "tps": 21737.043551,
+      "p95_ms": 1.2144,
+      "cpu_util": 7.196297625e-8,
+      "ram_util": 52.483622233072914,
+      "cache_hit": 0
+    },
+    {
+      "profile": "05-read-heavy-oltp",
+      "cores": 8,
+      "load_ratio": 1,
+      "tps": 27446.719563,
+      "p95_ms": 1.9238999999999997,
+      "cpu_util": 8.524949291666666e-8,
+      "ram_util": 58.419036865234375,
+      "cache_hit": 0
+    },
+    {
+      "profile": "05-read-heavy-oltp",
+      "cores": 8,
+      "load_ratio": 1.5,
+      "tps": 27610.103518,
+      "p95_ms": 2.8676999999999997,
+      "cpu_util": 8.908029708333333e-8,
+      "ram_util": 59.6405029296875,
+      "cache_hit": 0
+    }
+  ]
+}

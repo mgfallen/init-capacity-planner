@@ -1,0 +1,22 @@
+slice_name: "Потребление за весь период, кВт·ч"
+description: null
+certified_by: null
+certification_details: null
+viz_type: big_number_total
+params:
+  adhoc_filters: []
+  annotation_layers: []
+  extra_form_data: {}
+  header_font_size: 0.4
+  metric: total_kwh
+  subheader_font_size: 0.15
+  time_format: smart_date
+  time_range: No filter
+  viz_type: big_number_total
+  y_axis_format: ',.0f'
+  datasource: 1__table
+query_context: null
+cache_timeout: null
+uuid: 6a1e6b7c-1c21-4a21-9a21-000000000102
+version: 1.0.0
+dataset_uuid: 6a1e6b7c-1c12-4a12-9a12-000000000002

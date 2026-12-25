@@ -1,0 +1,179 @@
+dashboard_title: "Энергосбыт — тренды потребления (вариант 01)"
+description: "История потребления по месяцам, день против ночи, ТОП-20 объектов за последний месяц и сезонность."
+css: ''
+slug: energosbyt-consumption-trend-variant-01
+certified_by: null
+certification_details: null
+published: true
+uuid: 6a1e6b7c-1c13-4a13-9a13-000000000003
+position:
+  DASHBOARD_VERSION_KEY: v2
+  ROOT_ID:
+    children:
+    - GRID_ID
+    id: ROOT_ID
+    type: ROOT
+  GRID_ID:
+    children:
+    - ROW-KPI
+    - ROW-TOTAL-TREND
+    - ROW-DAY-NIGHT
+    - ROW-TOP20
+    - ROW-SEASON
+    id: GRID_ID
+    parents:
+    - ROOT_ID
+    type: GRID
+  HEADER_ID:
+    id: HEADER_ID
+    meta:
+      text: "Энергосбыт — тренды потребления (вариант 01)"
+    type: HEADER
+  ROW-KPI:
+    children:
+    - CHART-KPI-LATEST
+    - CHART-KPI-ALL
+    id: ROW-KPI
+    meta:
+      background: BACKGROUND_TRANSPARENT
+    parents:
+    - ROOT_ID
+    - GRID_ID
+    type: ROW
+  CHART-KPI-LATEST:
+    children: []
+    id: CHART-KPI-LATEST
+    meta:
+      chartId: 1
+      height: 25
+      sliceName: "Потребление за последний месяц, кВт·ч"
+      uuid: 6a1e6b7c-1c21-4a21-9a21-000000000101
+      width: 6
+    parents:
+    - ROOT_ID
+    - GRID_ID
+    - ROW-KPI
+    type: CHART
+  CHART-KPI-ALL:
+    children: []
+    id: CHART-KPI-ALL
+    meta:
+      chartId: 2
+      height: 25
+      sliceName: "Потребление за весь период, кВт·ч"
+      uuid: 6a1e6b7c-1c21-4a21-9a21-000000000102
+      width: 6
+    parents:
+    - ROOT_ID
+    - GRID_ID
+    - ROW-KPI
+    type: CHART
+  ROW-TOTAL-TREND:
+    children:
+    - CHART-TOTAL-TREND
+    id: ROW-TOTAL-TREND
+    meta:
+      background: BACKGROUND_TRANSPARENT
+    parents:
+    - ROOT_ID
+    - GRID_ID
+    type: ROW
+  CHART-TOTAL-TREND:
+    children: []
+    id: CHART-TOTAL-TREND
+    meta:
+      chartId: 3
+      height: 50
+      sliceName: "Общий тренд потребления по месяцам"
+      uuid: 6a1e6b7c-1c21-4a21-9a21-000000000103
+      width: 12
+    parents:
+    - ROOT_ID
+    - GRID_ID
+    - ROW-TOTAL-TREND
+    type: CHART
+  ROW-DAY-NIGHT:
+    children:
+    - CHART-DAY-NIGHT
+    id: ROW-DAY-NIGHT
+    meta:
+      background: BACKGROUND_TRANSPARENT
+    parents:
+    - ROOT_ID
+    - GRID_ID
+    type: ROW
+  CHART-DAY-NIGHT:
+    children: []
+    id: CHART-DAY-NIGHT
+    meta:
+      chartId: 4
+      height: 50
+      sliceName: "День против ночи по месяцам"
+      uuid: 6a1e6b7c-1c21-4a21-9a21-000000000104
+      width: 12
+    parents:
+    - ROOT_ID
+    - GRID_ID
+    - ROW-DAY-NIGHT
+    type: CHART
+  ROW-TOP20:
+    children:
+    - CHART-TOP20
+    id: ROW-TOP20
+    meta:
+      background: BACKGROUND_TRANSPARENT
+    parents:
+    - ROOT_ID
+    - GRID_ID
+    type: ROW
+  CHART-TOP20:
+    children: []
+    id: CHART-TOP20
+    meta:
+      chartId: 5
+      height: 60
+      sliceName: "ТОП-20 объектов за последний месяц"
+      uuid: 6a1e6b7c-1c21-4a21-9a21-000000000105
+      width: 12
+    parents:
+    - ROOT_ID
+    - GRID_ID
+    - ROW-TOP20
+    type: CHART
+  ROW-SEASON:
+    children:
+    - CHART-SEASON
+    id: ROW-SEASON
+    meta:
+      background: BACKGROUND_TRANSPARENT
+    parents:
+    - ROOT_ID
+    - GRID_ID
+    type: ROW
+  CHART-SEASON:
+    children: []
+    id: CHART-SEASON
+    meta:
+      chartId: 6
+      height: 50
+      sliceName: "Сезонность: среднее потребление по месяцу года"
+      uuid: 6a1e6b7c-1c21-4a21-9a21-000000000106
+      width: 12
+    parents:
+    - ROOT_ID
+    - GRID_ID
+    - ROW-SEASON
+    type: CHART
+metadata:
+  timed_refresh_immune_slices: []
+  expanded_slices: {}
+  refresh_frequency: 0
+  color_scheme: null
+  cross_filters_enabled: false
+  native_filter_configuration: []
+  color_scheme_domain: []
+  shared_label_colors: []
+  map_label_colors: {}
+  label_colors: {}
+theme_uuid: null
+version: 1.0.0

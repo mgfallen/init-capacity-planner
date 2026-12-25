@@ -1,0 +1,12 @@
+.git
+.idea
+.venv
+capacity-planner
+*.zip
+docs
+examples
+experiments
+ml_service
+prac06-task01
+tmp_remove_me
+*.log

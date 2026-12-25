@@ -1,0 +1,233 @@
+table_name: mart_consumption_trend_dist
+main_dttm_col: month
+currency_code_column: null
+description: "Вариант 01: детальная витрина потребления (одна строка — один счёт). Атрибуты объекта и тарифа уже денормализованы."
+default_endpoint: null
+offset: 0
+cache_timeout: null
+catalog: null
+schema: energosbyt
+sql: null
+params: null
+template_params: null
+filter_select_enabled: true
+fetch_values_predicate: null
+extra: {}
+normalize_columns: false
+always_filter_main_dttm: false
+folders: null
+uuid: 6a1e6b7c-1c12-4a12-9a12-000000000002
+metrics:
+- metric_name: total_kwh
+  verbose_name: "Потребление, кВт·ч"
+  metric_type: null
+  expression: SUM(day_kw + night_kw)
+  description: "Суммарное потребление: день + ночь"
+  d3format: ',.0f'
+  currency: null
+  extra: {}
+  warning_text: null
+- metric_name: day_kwh
+  verbose_name: "День, кВт·ч"
+  metric_type: null
+  expression: SUM(day_kw)
+  description: null
+  d3format: ',.0f'
+  currency: null
+  extra: {}
+  warning_text: null
+- metric_name: night_kwh
+  verbose_name: "Ночь, кВт·ч"
+  metric_type: null
+  expression: SUM(night_kw)
+  description: null
+  d3format: ',.0f'
+  currency: null
+  extra: {}
+  warning_text: null
+- metric_name: avg_month_kwh
+  verbose_name: "Среднее месячное потребление, кВт·ч"
+  metric_type: null
+  expression: SUM(day_kw + night_kw) / count(DISTINCT month)
+  description: "Среднее по месяцам — для графика сезонности"
+  d3format: ',.0f'
+  currency: null
+  extra: {}
+  warning_text: null
+- metric_name: total_rub
+  verbose_name: "Сумма счетов, ₽"
+  metric_type: null
+  expression: SUM(price_rub)
+  description: null
+  d3format: ',.2f'
+  currency: null
+  extra: {}
+  warning_text: null
+- metric_name: invoice_count
+  verbose_name: "Счетов, шт"
+  metric_type: null
+  expression: COUNT(*)
+  description: null
+  d3format: ',.0f'
+  currency: null
+  extra: {}
+  warning_text: null
+columns:
+- column_name: month
+  verbose_name: "Месяц счёта"
+  is_dttm: true
+  is_active: true
+  type: DATE
+  advanced_data_type: null
+  groupby: true
+  filterable: true
+  expression: null
+  description: null
+  python_date_format: null
+  datetime_format: null
+  extra: {}
+- column_name: realty_id
+  verbose_name: "ID объекта"
+  is_dttm: false
+  is_active: true
+  type: BIGINT
+  advanced_data_type: null
+  groupby: true
+  filterable: true
+  expression: null
+  description: null
+  python_date_format: null
+  datetime_format: null
+  extra: {}
+- column_name: address
+  verbose_name: "Адрес"
+  is_dttm: false
+  is_active: true
+  type: VARCHAR
+  advanced_data_type: null
+  groupby: true
+  filterable: true
+  expression: null
+  description: null
+  python_date_format: null
+  datetime_format: null
+  extra: {}
+- column_name: realty_type
+  verbose_name: "Тип объекта"
+  is_dttm: false
+  is_active: true
+  type: VARCHAR
+  advanced_data_type: null
+  groupby: true
+  filterable: true
+  expression: null
+  description: null
+  python_date_format: null
+  datetime_format: null
+  extra: {}
+- column_name: realty_number
+  verbose_name: "Номер квартиры"
+  is_dttm: false
+  is_active: true
+  type: VARCHAR
+  advanced_data_type: null
+  groupby: true
+  filterable: true
+  expression: null
+  description: null
+  python_date_format: null
+  datetime_format: null
+  extra: {}
+- column_name: porch
+  verbose_name: "Подъезд"
+  is_dttm: false
+  is_active: true
+  type: TINYINT
+  advanced_data_type: null
+  groupby: true
+  filterable: true
+  expression: null
+  description: null
+  python_date_format: null
+  datetime_format: null
+  extra: {}
+- column_name: realty_label
+  verbose_name: "Объект"
+  is_dttm: false
+  is_active: true
+  type: VARCHAR
+  advanced_data_type: null
+  groupby: true
+  filterable: true
+  expression: null
+  description: "Готовая подпись для осей: адрес + кв. N / нежилое"
+  python_date_format: null
+  datetime_format: null
+  extra: {}
+- column_name: tariff_name
+  verbose_name: "Тариф"
+  is_dttm: false
+  is_active: true
+  type: VARCHAR
+  advanced_data_type: null
+  groupby: true
+  filterable: true
+  expression: null
+  description: null
+  python_date_format: null
+  datetime_format: null
+  extra: {}
+- column_name: day_kw
+  verbose_name: "День, кВт·ч (детально)"
+  is_dttm: false
+  is_active: true
+  type: BIGINT
+  advanced_data_type: null
+  groupby: true
+  filterable: true
+  expression: null
+  description: null
+  python_date_format: null
+  datetime_format: null
+  extra: {}
+- column_name: night_kw
+  verbose_name: "Ночь, кВт·ч (детально)"
+  is_dttm: false
+  is_active: true
+  type: BIGINT
+  advanced_data_type: null
+  groupby: true
+  filterable: true
+  expression: null
+  description: null
+  python_date_format: null
+  datetime_format: null
+  extra: {}
+- column_name: price_rub
+  verbose_name: "Счёт, ₽"
+  is_dttm: false
+  is_active: true
+  type: DOUBLE
+  advanced_data_type: null
+  groupby: true
+  filterable: true
+  expression: null
+  description: null
+  python_date_format: null
+  datetime_format: null
+  extra: {}
+- column_name: month_no
+  verbose_name: "Номер месяца в году"
+  is_dttm: false
+  is_active: true
+  type: TINYINT
+  advanced_data_type: null
+  groupby: true
+  filterable: true
+  expression: null
+  description: "1..12 — для графика сезонности"
+  python_date_format: null
+  datetime_format: null
+  extra: {}
+version: 1.0.0
+database_uuid: 6a1e6b7c-1c11-4a11-9a11-000000000001
