@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"errors"
+	"math"
 	"os"
 	"reflect"
 	"strings"
@@ -210,7 +211,26 @@ func normalizeJSON(t *testing.T, v any) any {
 	if err := json.Unmarshal(b, &out); err != nil {
 		t.Fatalf("unmarshal: %v", err)
 	}
-	return out
+	return roundFloats(out)
+}
+
+// roundFloats сглаживает последние биты float64: часть отчёта считается
+// через математику с плавающей точкой и может отличаться между arm64 и amd64.
+// Для сверки схемы и значений точности 1e-9 достаточно.
+func roundFloats(v any) any {
+	switch v := v.(type) {
+	case float64:
+		return math.Round(v*1e9) / 1e9
+	case []any:
+		for i := range v {
+			v[i] = roundFloats(v[i])
+		}
+	case map[string]any:
+		for k := range v {
+			v[k] = roundFloats(v[k])
+		}
+	}
+	return v
 }
 
 func BenchmarkPlanYAML(b *testing.B) {
