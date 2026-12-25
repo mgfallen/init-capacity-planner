@@ -144,13 +144,21 @@ func plan(specYAML []byte, opts Options) (Report, error) {
 	dp := transformer.Downscale(nodeFuture, baseNode, 0)
 
 	var micro model.TestMetrics
+	var microSamples []model.TestMetrics
 	if opts.Mode == ModeFull && !opts.DryRun {
 		// Блок 5: реальный эфемерный PostgreSQL (testcontainers + pgbench).
-		realMicro, microErr := testbench.RunMicroTestWithParams(ctx, dp, int64(opts.MicroCPU), p)
+		runs := opts.Runs
+		if runs < 1 {
+			runs = 1
+		}
+		samples, microErr := testbench.RunMicroTestsWithParams(
+			ctx, dp, int64(opts.MicroCPU), p, runs,
+		)
 		if microErr != nil {
 			return Report{}, internal("real micro-test: %v", microErr)
 		}
-		micro = realMicro
+		microSamples = samples
+		micro = aggregateMicro(samples)
 	} else {
 		// Синтетическая телеметрия dry-run (Docker не запускается).
 		micro = model.TestMetrics{
@@ -220,6 +228,7 @@ func plan(specYAML []byte, opts Options) (Report, error) {
 		FinalVector:      config.ClusterResources(finalPlan.Vector, prepared),
 		Downscale:        dp,
 		MicroMetrics:     micro,
+		MicroSamples:     microSamples,
 		Upscaled:         up,
 		Reward:           finalPlan.Reward,
 		SafetyRules:      finalPlan.AppliedSafetyOverrides,

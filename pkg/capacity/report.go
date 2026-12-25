@@ -36,6 +36,7 @@ type Report struct {
 	FinalVector       model.ResourceVector        `json:"final_vector"`
 	Downscale         transformer.DownscaleParams `json:"downscale"`
 	MicroMetrics      model.TestMetrics           `json:"micro_metrics"`
+	MicroSamples      []model.TestMetrics         `json:"micro_samples,omitempty"`
 	Upscaled          transformer.UpscaledReport  `json:"upscaled"`
 	Reward            float64                     `json:"reward"`
 	SafetyRules       []string                    `json:"safety_overrides"`

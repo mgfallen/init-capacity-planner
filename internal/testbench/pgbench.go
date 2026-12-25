@@ -15,8 +15,15 @@ type PgbenchResult struct {
 	P95LatencyMS float64
 	// TPS — пропускная способность транзакций.
 	TPS float64
-	// ErrorsRatio — доля ошибок (из статистики pgbench, если доступна).
+	// ErrorsRatio — доля ошибок (из статистики pgbench, если доступна), %.
 	ErrorsRatio float64
+	// P95MeasuredMS/P99MeasuredMS — перцентили по per-transaction log.
+	P95MeasuredMS float64
+	P99MeasuredMS float64
+	// Samples — число транзакций в логе.
+	Samples int
+	// P95Estimated — true, если p95 пришлось оценить через tail factor.
+	P95Estimated bool
 }
 
 // p95TailFactor — отношение P95 к среднему для транзакционной нагрузки
@@ -80,6 +87,23 @@ func parsePgbenchOutputWithTail(out string, tailFactor float64) PgbenchResult {
 	}
 	// Хвостовой коэффициент P95/mean берётся из модели (настраиваемый).
 	res.P95LatencyMS = res.AvgLatencyMS * tailFactor
+	return res
+}
+
+// parsePgbenchOutputWithLog использует реальные per-transaction задержки,
+// если pgbench -l оставил лог. Иначе p95 остаётся оценкой mean*tailFactor.
+func parsePgbenchOutputWithLog(out, logText string, tailFactor float64) PgbenchResult {
+	res := parsePgbenchOutputWithTail(out, tailFactor)
+	res.P95Estimated = true
+	latencies := parsePgbenchLog(logText)
+	if len(latencies) == 0 {
+		return res
+	}
+	res.P95MeasuredMS = percentile(latencies, 0.95)
+	res.P99MeasuredMS = percentile(latencies, 0.99)
+	res.P95LatencyMS = res.P95MeasuredMS
+	res.Samples = len(latencies)
+	res.P95Estimated = false
 	return res
 }
 

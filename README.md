@@ -33,11 +33,27 @@
 
 Пример: `examples/capacity-spec.yaml`; набор профилей — `examples/profiles/`.
 
-## Сборка
+## Сборка и тесты
 
 ```
-go build ./...
-go test ./...
+make build       # go build ./...
+make test        # go test ./...
+make test-race   # go test -race ./...
+make test-real   # реальный PostgreSQL-микротест, нужен Docker
+```
+
+`make test-real` поднимает `postgres:16-alpine` через testcontainers-go,
+один раз выполняет `pgbench -i` и делает три измерительных прогона по 30
+секунд. P95 считается по per-transaction log pgbench (`-l
+--sampling-rate=0.01`), а cache hit ratio берётся из `pg_stat_database` до и
+после каждого прогона. Если лог недоступен, P95 оценивается как
+`mean * P95TailFactor`, а в отчёте выставляется `p95_estimated: true`.
+
+В CI job `real-postgres` запускает этот же тест на Ubuntu с Docker. Локально
+без Docker тест пропускается:
+
+```
+CAPACITY_DOCKER_TEST=1 go test ./pkg/capacity -run FullModeReal -v -count=1
 ```
 
 ## Запуск (аналитическая валидация без Docker)

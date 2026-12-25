@@ -20,8 +20,19 @@ func RunMicroTest(ctx context.Context, dp transformer.DownscaleParams, cores int
 // модели (в частности, P95TailFactor) — для конкурентного серверного пути.
 func RunMicroTestWithParams(ctx context.Context, dp transformer.DownscaleParams,
 	cores int64, p config.ModelParams) (model.TestMetrics, error) {
+	metrics, err := RunMicroTestsWithParams(ctx, dp, cores, p, 1)
+	if err != nil {
+		return model.TestMetrics{}, err
+	}
+	return metrics[0], nil
+}
+
+// RunMicroTestsWithParams выполняет runs реальных прогонов на одном
+// PostgreSQL-контейнере. Возвращает по одному TestMetrics на прогон.
+func RunMicroTestsWithParams(ctx context.Context, dp transformer.DownscaleParams,
+	cores int64, p config.ModelParams, runs int) ([]model.TestMetrics, error) {
 	runner := DockerRunner{Collector: telemetry.NewCgroupCollector()}
-	res, err := runner.Run(ctx, Config{
+	results, err := runner.RunMany(ctx, Config{
 		Image:           defaultPostgresImage,
 		Database:        "capdb",
 		Username:        "cap",
@@ -32,14 +43,18 @@ func RunMicroTestWithParams(ctx context.Context, dp transformer.DownscaleParams,
 		DurationSeconds: 30,
 		P95TailFactor:   p.P95TailFactor,
 		Limits: telemetry.Limits{
-			MemoryBytes: int64(dp.MicroDataGB * 1024 * 1024 * 1024), // ГБ -> байты
+			MemoryBytes: int64(dp.MicroDataGB * 1024 * 1024 * 1024),
 			NanoCPUs:    cores * 1e9,
 		},
-	})
+	}, runs)
 	if err != nil {
-		return model.TestMetrics{}, err
+		return nil, err
 	}
-	return res.Metrics, nil
+	metrics := make([]model.TestMetrics, 0, len(results))
+	for _, result := range results {
+		metrics = append(metrics, result.Metrics)
+	}
+	return metrics, nil
 }
 
 // RealProbe строит env.ProbeFunc для MicroEnv: повторные реальные микро-прогоны

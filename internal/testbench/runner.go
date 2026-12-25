@@ -108,6 +108,7 @@ func (r DockerRunner) Run(ctx context.Context, cfg Config) (Result, error) {
 		QPS:           pg.TPS,
 		TxThroughput:  pg.TPS,
 		ErrorsPct:     pg.ErrorsRatio,
+		P95Estimated:  true,
 	}
 	// Дельта CPU за весь прогон + пик RAM (best-effort, при недоступности — 0).
 	base.CPUUtilPercent, base.RAMUsagePercent = collector.Utilization(ctx, pc, cgStart, cfg.Limits, cfg.DurationSeconds)

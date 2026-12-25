@@ -64,6 +64,10 @@ type TestMetrics struct {
 	// ErrorsPct — доля ошибок/перегрузок, %. Валидация считается успешной
 	// только при ErrorsPct < порога.
 	ErrorsPct float64 `json:"errors_pct"`
+	// P95Samples — число транзакций, по которым измерен p95.
+	P95Samples int `json:"p95_samples,omitempty"`
+	// P95Estimated — true, если p95 получен как mean*tailFactor, а не из лога.
+	P95Estimated bool `json:"p95_estimated,omitempty"`
 }
 
 // FinalCapacityPlan — выход Блока 8: финальный верифицированный вектор

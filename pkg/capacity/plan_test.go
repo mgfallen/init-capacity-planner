@@ -104,16 +104,29 @@ func TestPlanFullModeRealMicroTest(t *testing.T) {
 		t.Skip("set CAPACITY_DOCKER_TEST=1 to run the real Docker micro-test")
 	}
 	r, elapsed, err := PlanYAML(exampleSpec(t), Options{
-		Mode: ModeFull, DryRun: false, MicroCPU: 2, Timeout: 10 * time.Minute,
+		Mode: ModeFull, DryRun: false, Runs: 3, MicroCPU: 2, Timeout: 20 * time.Minute,
 	})
 	if err != nil {
 		t.Fatalf("full plan: %v", err)
 	}
+	if len(r.MicroSamples) != 3 {
+		t.Fatalf("micro samples = %d, want 3", len(r.MicroSamples))
+	}
 	if r.MicroMetrics.QPS <= 0 {
 		t.Fatalf("real micro metrics are empty: %+v", r.MicroMetrics)
 	}
-	t.Logf("full plan: elapsed=%s qps=%.0f p95=%.2fms cpu=%.1f%%",
-		elapsed, r.MicroMetrics.QPS, r.MicroMetrics.P95LatencyMs, r.MicroMetrics.CPUUtilPercent)
+	if r.MicroMetrics.P95LatencyMs <= 0 {
+		t.Fatalf("p95 is empty: %+v", r.MicroMetrics)
+	}
+	if r.MicroMetrics.P95Estimated || r.MicroMetrics.P95Samples == 0 {
+		t.Fatalf("p95 is not measured from pgbench log: %+v", r.MicroMetrics)
+	}
+	if r.MicroMetrics.CacheHitRatio < 0 || r.MicroMetrics.CacheHitRatio > 1 {
+		t.Fatalf("cache hit ratio out of range: %+v", r.MicroMetrics)
+	}
+	t.Logf("full plan: elapsed=%s samples=%d qps=%.0f p95=%.2fms cache_hit=%.3f cpu=%.1f%%",
+		elapsed, len(r.MicroSamples), r.MicroMetrics.QPS, r.MicroMetrics.P95LatencyMs,
+		r.MicroMetrics.CacheHitRatio, r.MicroMetrics.CPUUtilPercent)
 }
 
 // TestPlanConcurrentModelParams проверяет, что явные ModelParams не дают

@@ -1,0 +1,45 @@
+name: Engine CI
+
+on:
+  push:
+    branches: [ master, main ]
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: engine-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  unit:
+    name: Unit tests (no Docker)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+      - name: Test with race detector
+        run: go test -race ./...
+
+  real-postgres:
+    name: Real PostgreSQL micro-test
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+      - name: Pull PostgreSQL image
+        run: docker pull postgres:16-alpine
+      - name: Run real micro-test (3 runs)
+        env:
+          CAPACITY_DOCKER_TEST: "1"
+        run: |
+          go test ./pkg/capacity \
+            -run FullModeReal \
+            -v -count=1 -timeout 25m
