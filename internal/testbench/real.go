@@ -40,7 +40,8 @@ func RunMicroTestsWithParams(ctx context.Context, dp transformer.DownscaleParams
 		Scale:           10,
 		Clients:         dp.MicroConnections,
 		Threads:         4,
-		DurationSeconds: 30,
+		DurationSeconds: defaultMeasureSeconds,
+		WarmupSeconds:   defaultWarmupSeconds,
 		Rate:            int(dp.MicroQPS), // per-shard target QPS; не весь кластер
 		P95TailFactor:   p.P95TailFactor,
 		Limits: telemetry.Limits{

@@ -30,7 +30,8 @@ type Config struct {
 	Scale           int // scale-фактор pgbench
 	Clients         int
 	Threads         int
-	DurationSeconds int
+	DurationSeconds int // измеряемый прогон, сек
+	WarmupSeconds   int // прогрев перед измерением, сек
 	Rate            int // целевой TPS pgbench; 0 = без ограничения
 	Limits          telemetry.Limits
 	MaxConnections  int // лимит подключений postgres; 0 = clients + запас
@@ -57,12 +58,12 @@ type DockerRunner struct {
 
 const defaultPostgresImage = "postgres:16-alpine"
 
-// Run выполняет полный жизненный цикл микро-теста (Блок 5):
-//  1. выделение изолированного контейнера с лимитами cgroups;
-//  2. инициализация схемы и заполнение данных пропорционально сжатию;
-//  3. прогон транзакционной нагрузки pgbench и сбор телеметрии;
-//  4. уничтожение контейнера (defer Terminate) и возврат отчёта.
-func (r DockerRunner) Run(ctx context.Context, cfg Config) (Result, error) {
+const (
+	defaultMeasureSeconds = 180
+	defaultWarmupSeconds  = 30
+)
+
+func normalizeConfig(cfg Config) Config {
 	if cfg.Clients <= 0 {
 		cfg.Clients = 8
 	}
@@ -70,8 +71,21 @@ func (r DockerRunner) Run(ctx context.Context, cfg Config) (Result, error) {
 		cfg.Threads = 4
 	}
 	if cfg.DurationSeconds <= 0 {
-		cfg.DurationSeconds = 30
+		cfg.DurationSeconds = defaultMeasureSeconds
 	}
+	if cfg.WarmupSeconds <= 0 {
+		cfg.WarmupSeconds = defaultWarmupSeconds
+	}
+	return cfg
+}
+
+// Run выполняет полный жизненный цикл микро-теста (Блок 5):
+//  1. выделение изолированного контейнера с лимитами cgroups;
+//  2. инициализация схемы и заполнение данных пропорционально сжатию;
+//  3. прогон транзакционной нагрузки pgbench и сбор телеметрии;
+//  4. уничтожение контейнера (defer Terminate) и возврат отчёта.
+func (r DockerRunner) Run(ctx context.Context, cfg Config) (Result, error) {
+	cfg = normalizeConfig(cfg)
 
 	pc, err := r.startContainer(ctx, cfg)
 	if err != nil {
@@ -85,6 +99,19 @@ func (r DockerRunner) Run(ctx context.Context, cfg Config) (Result, error) {
 		return Result{}, fmt.Errorf("pgbench init: %w", err)
 	}
 
+	client, err := startPgbenchClient(ctx, pc, cfg)
+	if err != nil {
+		return Result{}, err
+	}
+	defer client.Terminate(ctx)
+
+	// Прогрев не входит в метрики: он наполняет кэш и стабилизирует autovacuum.
+	warmupCmd := append(buildRunCmdWithRate(
+		cfg.Clients, cfg.Threads, cfg.WarmupSeconds, cfg.Rate, cfg.Username), cfg.Database)
+	if _, err := pgbenchExecWithLogs(ctx, client, pc, warmupCmd); err != nil {
+		return Result{}, fmt.Errorf("pgbench warmup: %w", err)
+	}
+
 	// Шаг 3: транзакционный прогон (срез cgroups фиксируем ДО нагрузки).
 	collector := r.Collector
 	if collector == nil {
@@ -94,7 +121,7 @@ func (r DockerRunner) Run(ctx context.Context, cfg Config) (Result, error) {
 
 	runCmd := append(buildRunCmdWithRate(
 		cfg.Clients, cfg.Threads, cfg.DurationSeconds, cfg.Rate, cfg.Username), cfg.Database)
-	raw, err := pgbenchExec(ctx, pc, runCmd)
+	raw, err := pgbenchExecWithLogs(ctx, client, pc, runCmd)
 	if err != nil {
 		return Result{}, fmt.Errorf("pgbench run: %w", err)
 	}
@@ -185,14 +212,16 @@ func safeExec(ctx context.Context, c testcontainers.Container, cmd []string) (in
 	return code, out, err
 }
 
-// pgbenchExec выполняет команду pgbench с ретраями: «ready»-лог в начале
-// testbench'а соответствует временному запуску postgres под docker-entrypoint
-// (initdb), после которого сервер перезапускается — в это окно подключения
-// транзиентно получают refused. В ошибку вкладывается хвост логов контейнера.
+// pgbenchExec выполняет pgbench внутри контейнера БД.
 func pgbenchExec(ctx context.Context, pc *postgres.PostgresContainer, cmd []string) (string, error) {
+	return pgbenchExecWithLogs(ctx, pc, pc, cmd)
+}
+
+// pgbenchExecWithLogs выполняет pgbench в execOn, а логи ошибок берёт из logsOn.
+func pgbenchExecWithLogs(ctx context.Context, execOn, logsOn testcontainers.Container, cmd []string) (string, error) {
 	var lastOut string
 	for attempt := 1; attempt <= 3; attempt++ {
-		code, out, err := safeExec(ctx, pc, cmd)
+		code, out, err := safeExec(ctx, execOn, cmd)
 		if err != nil {
 			return "", err
 		}
@@ -204,14 +233,14 @@ func pgbenchExec(ctx context.Context, pc *postgres.PostgresContainer, cmd []stri
 			time.Sleep(2 * time.Second)
 		}
 	}
-	logs := containerLogsTail(ctx, pc, 500)
+	logs := containerLogsTail(ctx, logsOn, 500)
 	return "", fmt.Errorf("pgbench exit code != 0: %s; container logs tail: %s",
 		strings.TrimSpace(lastOut), logs)
 }
 
 // containerLogsTail возвращает хвост логов контейнера для диагностики.
-func containerLogsTail(ctx context.Context, pc *postgres.PostgresContainer, n int) string {
-	r, err := pc.Logs(ctx)
+func containerLogsTail(ctx context.Context, c testcontainers.Container, n int) string {
+	r, err := c.Logs(ctx)
 	if err != nil {
 		return "(logs unavailable)"
 	}

@@ -237,3 +237,47 @@ func TestFeatures(t *testing.T) {
 		})
 	}
 }
+
+func TestPolicyReport_MarkColdStart(t *testing.T) {
+	t.Parallel()
+
+	cases := []struct {
+		name      string
+		info      agent_client.Info
+		samples   int64
+		wantCold  bool
+		wantHist  int64
+		wantSynth int64
+	}{
+		{
+			name:      "heuristic_is_cold",
+			info:      agent_client.Info{Metadata: map[string]string{"cold_start": "heuristic"}},
+			samples:   3,
+			wantCold:  true,
+			wantSynth: 3,
+		},
+		{
+			name:      "trained_is_not_cold",
+			info:      agent_client.Info{Metadata: map[string]string{"cold_start": "disabled"}},
+			samples:   3,
+			wantCold:  false,
+			wantSynth: 3,
+		},
+		{name: "missing_metadata_is_cold", samples: 0, wantCold: true},
+	}
+	for _, tc := range cases {
+		tc := tc
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			report := PolicyReport{Samples: tc.samples}
+			report.MarkColdStart(tc.info)
+			if report.ColdStart != tc.wantCold {
+				t.Fatalf("cold_start = %v, want %v", report.ColdStart, tc.wantCold)
+			}
+			if report.HistorySamples != tc.wantHist || report.SyntheticSamples != tc.wantSynth {
+				t.Fatalf("samples = history:%d synthetic:%d, want history:%d synthetic:%d",
+					report.HistorySamples, report.SyntheticSamples, tc.wantHist, tc.wantSynth)
+			}
+		})
+	}
+}

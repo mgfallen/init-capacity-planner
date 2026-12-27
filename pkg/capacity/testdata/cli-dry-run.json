@@ -166,7 +166,10 @@
     },
     "diagnostics": [
       "external policy disabled"
-    ]
+    ],
+    "cold_start": false,
+    "history_samples": 0,
+    "synthetic_samples": 0
   },
   "validation": {
     "verdict": "balanced",

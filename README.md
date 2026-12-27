@@ -43,11 +43,14 @@ make test-real   # реальный PostgreSQL-микротест, нужен Do
 ```
 
 `make test-real` поднимает `postgres:16-alpine` через testcontainers-go,
-один раз выполняет `pgbench -i` и делает три измерительных прогона по 30
-секунд. P95 считается по per-transaction log pgbench (`-l
---sampling-rate=0.01`), а cache hit ratio берётся из `pg_stat_database` до и
-после каждого прогона. Если лог недоступен, P95 оценивается как
-`mean * P95TailFactor`, а в отчёте выставляется `p95_estimated: true`.
+один раз выполняет `pgbench -i`, прогревает БД 30 секунд и делает три
+измерительных прогона по 180 секунд. pgbench запускается в отдельном
+клиентском контейнере, поэтому его CPU не входит в cgroup PostgreSQL. P95
+считается по per-transaction log pgbench (`-l --sampling-rate=0.01`), а cache
+hit ratio берётся из `pg_stat_database` до и после каждого прогона. Если лог
+недоступен, P95 оценивается как `mean * P95TailFactor`, а в отчёте выставляется
+`p95_estimated: true`. Full-отчёт помечается как cold start: production-истории
+у ядра нет, а synthetic samples учитываются отдельно.
 
 В CI job `policy-postgres` поднимает Python `server_cql.py`, запускает
 `cmd/capacity-planner` в full mode и проверяет живой отчёт. Матрица:

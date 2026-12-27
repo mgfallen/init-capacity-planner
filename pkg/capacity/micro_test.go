@@ -25,6 +25,11 @@ func TestAggregateMicro(t *testing.T) {
 				P95LatencyMs: 15, QPS: 200, P95Samples: 12, P95Estimated: true,
 			},
 		},
+		{
+			name:    "cache source",
+			samples: []model.TestMetrics{{CacheHitSource: "measured"}},
+			want:    model.TestMetrics{CacheHitSource: "measured"},
+		},
 	}
 
 	for _, tt := range tests {
