@@ -9,7 +9,7 @@
 //
 // Требует Docker (testcontainers). Требуется DOCKER_HOST до Colima-сокета:
 //
-//	DOCKER_HOST=unix:///Users/<you>/.colima/ozon/docker.sock \
+//	DOCKER_HOST=unix:///Users/<you>/.colima/default/docker.sock \
 //	  go run ./cmd/calibrate -config examples/capacity-spec.yaml -cores 1,2,4,8
 package main
 

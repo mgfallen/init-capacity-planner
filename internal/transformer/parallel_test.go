@@ -54,6 +54,32 @@ func TestUpscaleCacheDegradationTable(t *testing.T) {
 	}
 }
 
+// TestCalibrateClientsTable — клиенты pgbench ограничены оценкой Литтла.
+func TestCalibrateClientsTable(t *testing.T) {
+	cases := []struct {
+		name     string
+		limit    int
+		qps      int64
+		targetMS float64
+		want     int
+	}{
+		{name: "one_shard_target", limit: 300, qps: 1602, targetMS: 100, want: 193},
+		{name: "low_qps_floor", limit: 300, qps: 5, targetMS: 100, want: 8},
+		{name: "limit_wins", limit: 8, qps: 10000, targetMS: 100, want: 8},
+		{name: "default_target", limit: 100, qps: 100, targetMS: 0, want: 12},
+	}
+	for _, tc := range cases {
+		tc := tc
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			if got := calibrateClients(tc.limit, tc.qps, tc.targetMS); got != tc.want {
+				t.Fatalf("calibrateClients(%d, %d, %v) = %d, want %d",
+					tc.limit, tc.qps, tc.targetMS, got, tc.want)
+			}
+		})
+	}
+}
+
 // TestDownscaleBoundsTable — табличный параллельный тест границ сжатия (Блок 4).
 func TestDownscaleBoundsTable(t *testing.T) {
 	cases := []struct {

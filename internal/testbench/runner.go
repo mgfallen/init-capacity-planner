@@ -31,6 +31,7 @@ type Config struct {
 	Clients         int
 	Threads         int
 	DurationSeconds int
+	Rate            int // целевой TPS pgbench; 0 = без ограничения
 	Limits          telemetry.Limits
 	MaxConnections  int // лимит подключений postgres; 0 = clients + запас
 	// P95TailFactor — отношение P95/mean для pgbench; 0 = взять из активных
@@ -91,7 +92,8 @@ func (r DockerRunner) Run(ctx context.Context, cfg Config) (Result, error) {
 	}
 	cgStart := collector.Sample(ctx, pc)
 
-	runCmd := append(buildRunCmd(cfg.Clients, cfg.Threads, cfg.DurationSeconds, cfg.Username), cfg.Database)
+	runCmd := append(buildRunCmdWithRate(
+		cfg.Clients, cfg.Threads, cfg.DurationSeconds, cfg.Rate, cfg.Username), cfg.Database)
 	raw, err := pgbenchExec(ctx, pc, runCmd)
 	if err != nil {
 		return Result{}, fmt.Errorf("pgbench run: %w", err)

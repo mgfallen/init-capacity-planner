@@ -35,6 +35,10 @@ const (
 	dataOverheadFraction = 0.55
 	// minMicroDataGB — минимальный объём репрезентативных данных теста.
 	minMicroDataGB = 1.0
+	// clientHeadroom — запас клиентов pgbench над оценкой Литтла.
+	clientHeadroom = 1.2
+	// minMicroConnections — минимум клиентов для насыщения теста.
+	minMicroConnections = 8
 )
 
 // Downscale сжимает полномасштабные параметры до масштаба микро-теста
@@ -60,11 +64,13 @@ func Downscale(ps config.PreparedSpec, base model.ResourceVector, targetRAMMB in
 	if microQPS < 1 {
 		microQPS = 1
 	}
+	clients := scaleClients(ps.ActiveConnections, scale)
+	clients = calibrateClients(clients, microQPS, ps.TargetP95LatencyMS)
 	return DownscaleParams{
 		ScaleFactor:      scale,
 		MicroDataGB:      microDataGB,
 		MicroQPS:         microQPS,
-		MicroConnections: scaleClients(ps.ActiveConnections, scale),
+		MicroConnections: clients,
 		MicroBufferMB:    int64(math.Ceil(float64(base.RAMMB) * scale)),
 	}
 }
@@ -77,10 +83,28 @@ func scaleClients(total int, scale float64) int {
 	}
 	if total > 0 {
 		c := int(math.Ceil(float64(total) * scale))
-		if c < 8 {
-			c = 8 // минимум для насыщения ядра и конвейера
+		if c < minMicroConnections {
+			c = minMicroConnections
 		}
 		return c
 	}
 	return 32
+}
+
+// calibrateClients ограничивает клиентов оценкой Литтла под целевой P95.
+func calibrateClients(limit int, qps int64, targetP95MS float64) int {
+	if limit <= 0 {
+		limit = 32
+	}
+	if targetP95MS <= 0 {
+		targetP95MS = 100
+	}
+	needed := int(math.Ceil(float64(qps) * targetP95MS / 1000.0 * clientHeadroom))
+	if needed < minMicroConnections {
+		needed = minMicroConnections
+	}
+	if needed > limit {
+		needed = limit
+	}
+	return needed
 }

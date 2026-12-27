@@ -100,8 +100,10 @@ func TestBuildPgbenchCmds(t *testing.T) {
 		{name: "init_scale", get: func() []string { return buildInitCmd(10) }, want: "pgbench -i -s 10 -h 127.0.0.1"},
 		{name: "init_default_scale", get: func() []string { return buildInitCmd(0) }, want: "pgbench -i -h 127.0.0.1"},
 		{name: "run_defaults", get: func() []string { return buildRunCmd(32, 4, 30) }, want: "pgbench -c 32 -j 4 -T 30 -n -h 127.0.0.1"},
+		{name: "run_with_rate", get: func() []string { return buildRunCmdWithRate(32, 4, 30, 1602) }, want: "pgbench -c 32 -j 4 -T 30 -n -R 1602 -h 127.0.0.1"},
 		{name: "init_with_user", get: func() []string { return buildInitCmd(10, "cap") }, want: "pgbench -i -s 10 -h 127.0.0.1 -U cap"},
 		{name: "run_with_user", get: func() []string { return buildRunCmd(32, 4, 30, "cap") }, want: "pgbench -c 32 -j 4 -T 30 -n -h 127.0.0.1 -U cap"},
+		{name: "run_with_rate_and_user", get: func() []string { return buildRunCmdWithRate(32, 4, 30, 1602, "cap") }, want: "pgbench -c 32 -j 4 -T 30 -n -R 1602 -h 127.0.0.1 -U cap"},
 	}
 	for _, tc := range cases {
 		tc := tc
