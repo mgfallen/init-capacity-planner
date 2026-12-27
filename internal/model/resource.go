@@ -55,6 +55,8 @@ type TestMetrics struct {
 	RAMUsagePercent float64 `json:"ram_usage_percent"`
 	// CacheHitRatio — доля попаданий в кэш СУБД (0..1).
 	CacheHitRatio float64 `json:"cache_hit_ratio"`
+	// CacheHitSource — источник CacheHitRatio: measured, measured_zero или unavailable.
+	CacheHitSource string `json:"cache_hit_source,omitempty"`
 	// QPS — достигнутая интенсивность транзакций.
 	QPS float64 `json:"qps"`
 	// TxThroughput — пропускная способность транзакций, TPS.

@@ -17,15 +17,7 @@ import (
 
 // RunMany выполняет несколько pgbench-прогонов в одном контейнере.
 func (r DockerRunner) RunMany(ctx context.Context, cfg Config, runs int) ([]Result, error) {
-	if cfg.Clients <= 0 {
-		cfg.Clients = 8
-	}
-	if cfg.Threads <= 0 {
-		cfg.Threads = 4
-	}
-	if cfg.DurationSeconds <= 0 {
-		cfg.DurationSeconds = 30
-	}
+	cfg = normalizeConfig(cfg)
 	if runs < 1 {
 		runs = 1
 	}
@@ -41,6 +33,12 @@ func (r DockerRunner) RunMany(ctx context.Context, cfg Config, runs int) ([]Resu
 		return nil, fmt.Errorf("pgbench init: %w", err)
 	}
 
+	client, err := startPgbenchClient(ctx, pc, cfg)
+	if err != nil {
+		return nil, err
+	}
+	defer client.Terminate(ctx)
+
 	collector := r.Collector
 	if collector == nil {
 		collector = telemetry.NewCgroupCollector()
@@ -50,37 +48,47 @@ func (r DockerRunner) RunMany(ctx context.Context, cfg Config, runs int) ([]Resu
 		tailFactor = config.GetModelParams().P95TailFactor
 	}
 
+	// Прогрев один раз на контейнер; измеряемые runs идут после него.
+	warmupCmd := buildRunCmdWithLog(
+		cfg.Clients, cfg.Threads, cfg.WarmupSeconds, cfg.Rate, cfg.Database, cfg.Username)
+	if _, err := pgbenchExecWithLogs(ctx, client, pc, warmupCmd); err != nil {
+		return nil, fmt.Errorf("pgbench warmup: %w", err)
+	}
+
 	results := make([]Result, 0, runs)
 	for i := 0; i < runs; i++ {
 		if err := ctx.Err(); err != nil {
 			return nil, err
 		}
+		flushedBefore := flushPgStats(ctx, pc, cfg)
 		hitBefore, readBefore, statsBefore := pgDatabaseStats(ctx, pc, cfg)
 		cgStart := collector.Sample(ctx, pc)
 
 		runCmd := buildRunCmdWithLog(
 			cfg.Clients, cfg.Threads, cfg.DurationSeconds, cfg.Rate, cfg.Database, cfg.Username)
-		raw, err := pgbenchExec(ctx, pc, runCmd)
+		raw, err := pgbenchExecWithLogs(ctx, client, pc, runCmd)
 		if err != nil {
 			return nil, fmt.Errorf("pgbench run %d: %w", i+1, err)
 		}
 
-		logText, _ := pgbenchLog(ctx, pc)
+		logText, _ := pgbenchLog(ctx, client)
 		pg := parsePgbenchOutputWithLog(raw, logText, tailFactor)
 		metrics := model.TestMetrics{
-			P95LatencyMs:  pg.P95LatencyMS,
-			MeanLatencyMs: pg.AvgLatencyMS,
-			QPS:           pg.TPS,
-			TxThroughput:  pg.TPS,
-			ErrorsPct:     pg.ErrorsRatio,
-			P95Samples:    pg.Samples,
-			P95Estimated:  pg.P95Estimated,
+			P95LatencyMs:   pg.P95LatencyMS,
+			MeanLatencyMs:  pg.AvgLatencyMS,
+			QPS:            pg.TPS,
+			TxThroughput:   pg.TPS,
+			ErrorsPct:      pg.ErrorsRatio,
+			P95Samples:     pg.Samples,
+			P95Estimated:   pg.P95Estimated,
+			CacheHitSource: "unavailable",
 		}
 		metrics.CPUUtilPercent, metrics.RAMUsagePercent =
 			collector.Utilization(ctx, pc, cgStart, cfg.Limits, cfg.DurationSeconds)
 
+		flushedAfter := flushPgStats(ctx, pc, cfg)
 		hitAfter, readAfter, statsAfter := pgDatabaseStats(ctx, pc, cfg)
-		if statsBefore && statsAfter {
+		if flushedBefore && flushedAfter && statsBefore && statsAfter {
 			hit := hitAfter - hitBefore
 			read := readAfter - readBefore
 			if hit+read > 0 {
@@ -88,6 +96,9 @@ func (r DockerRunner) RunMany(ctx context.Context, cfg Config, runs int) ([]Resu
 				if metrics.CacheHitRatio > 1 {
 					metrics.CacheHitRatio = 1
 				}
+				metrics.CacheHitSource = "measured"
+			} else {
+				metrics.CacheHitSource = "measured_zero"
 			}
 		}
 		results = append(results, Result{Metrics: metrics, RawOutput: raw})
@@ -114,6 +125,16 @@ func pgbenchLog(ctx context.Context, pc testcontainers.Container) (string, error
 		return "", fmt.Errorf("pgbench log read exit code %d", code)
 	}
 	return out, nil
+}
+
+// flushPgStats принудительно сбрасывает статистику; false при ошибке.
+func flushPgStats(ctx context.Context, pc testcontainers.Container, cfg Config) bool {
+	query := fmt.Sprintf(
+		"PGPASSWORD=%s psql -h 127.0.0.1 -U %s -d %s -At -c 'select pg_stat_force_next_flush()' >/dev/null 2>&1",
+		cfg.Password, cfg.Username, cfg.Database,
+	)
+	code, _, err := safeExec(ctx, pc, []string{"sh", "-c", query})
+	return err == nil && code == 0
 }
 
 // pgDatabaseStats читает накопительные blks_hit/blks_read по базе теста.

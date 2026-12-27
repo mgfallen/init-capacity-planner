@@ -19,6 +19,11 @@ func AggregateMicro(samples []model.TestMetrics) model.TestMetrics {
 		out.ErrorsPct += s.ErrorsPct
 		out.P95Samples += s.P95Samples
 		out.P95Estimated = out.P95Estimated || s.P95Estimated
+		if out.CacheHitSource == "" {
+			out.CacheHitSource = s.CacheHitSource
+		} else if s.CacheHitSource != "" && out.CacheHitSource != s.CacheHitSource {
+			out.CacheHitSource = "mixed"
+		}
 	}
 	n := float64(len(samples))
 	out.P95LatencyMs /= n

@@ -35,6 +35,9 @@ type PolicyReport struct {
 	RemoteReward          float64           `json:"remote_reward"`
 	State                 PolicyStateReport `json:"state"`
 	Diagnostics           []string          `json:"diagnostics,omitempty"`
+	ColdStart             bool              `json:"cold_start"`
+	HistorySamples        int64             `json:"history_samples"`
+	SyntheticSamples      int64             `json:"synthetic_samples"`
 }
 
 // ValidationReport — сверка заказа с базой и рекомендацией.
@@ -274,7 +277,17 @@ func decidePolicy(ctx context.Context, opts Options, mode string, client agent_c
 		}
 		cancelObs()
 	}
+	if opts.Mode == ModeFull && !opts.DryRun {
+		report.MarkColdStart(info)
+	}
 	return plan, report
+}
+
+// MarkColdStart помечает отчёт как старт без production-истории.
+func (r *PolicyReport) MarkColdStart(info agent_client.Info) {
+	r.ColdStart = info.Metadata["cold_start"] != "disabled"
+	r.HistorySamples = 0
+	r.SyntheticSamples = r.Samples
 }
 
 // ActionIndex отображает ratio на дискретное действие модели.

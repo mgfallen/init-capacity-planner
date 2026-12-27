@@ -66,7 +66,7 @@ func parseFlags() runConfig {
 // run — основной конвейер (DI и исполнение Блоков 1–8).
 func run(rc runConfig) error {
 	// Реальный RL по микро-пробам долгий (число прогонов ~ горизонт·runs).
-	tout := 10 * time.Minute
+	tout := 30 * time.Minute
 	if !rc.DryRun && rc.Episodes > 0 {
 		tout = 90 * time.Minute
 	}
@@ -289,6 +289,9 @@ func run(rc runConfig) error {
 			policyReport.Samples = n
 			log.Printf("[7] онлайн-наблюдений у политики: %d", n)
 		}
+	}
+	if !rc.DryRun {
+		policyReport.MarkColdStart(info)
 	}
 	log.Printf("[7-8] RL-агент [%s/%s]: ratio=%.2f note=%q reward=%.3f final_node=%+v",
 		info.Name, info.Version, decision.Ratio, plan.PolicyNote, plan.Reward, plan.Vector)
