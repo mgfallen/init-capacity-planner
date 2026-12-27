@@ -24,22 +24,36 @@ _sym_db = _symbol_database.Default()
 
 
 
-DESCRIPTOR = _descriptor_pool.Default().AddSerializedFile(b'\n\x0b\x61gent.proto\x12\x08\x63\x61pacity\"\x86\x01\n\x0eResourceVector\x12\x0c\n\x04vcpu\x18\x01 \x01(\x03\x12\x0e\n\x06ram_mb\x18\x02 \x01(\x03\x12\x0f\n\x07\x64isk_gb\x18\x03 \x01(\x03\x12\x11\n\tdisk_iops\x18\x04 \x01(\x03\x12\x1c\n\x14\x64isk_throughput_mbps\x18\x05 \x01(\x01\x12\x14\n\x0cwal_rate_mbs\x18\x06 \x01(\x01\"\xc4\x01\n\x0bTestMetrics\x12\x16\n\x0ep95_latency_ms\x18\x01 \x01(\x01\x12\x18\n\x10\x63pu_util_percent\x18\x02 \x01(\x01\x12\x19\n\x11ram_usage_percent\x18\x03 \x01(\x01\x12\x17\n\x0f\x63\x61\x63he_hit_ratio\x18\x04 \x01(\x01\x12\x0b\n\x03qps\x18\x05 \x01(\x01\x12\x15\n\rtx_throughput\x18\x06 \x01(\x01\x12\x17\n\x0fmean_latency_ms\x18\x07 \x01(\x01\x12\x12\n\nerrors_pct\x18\x08 \x01(\x01\"\x9f\x01\n\rAdjustRequest\x12&\n\x04\x62\x61se\x18\x01 \x01(\x0b\x32\x18.capacity.ResourceVector\x12&\n\x07metrics\x18\x02 \x01(\x0b\x32\x15.capacity.TestMetrics\x12\x1d\n\x15target_p95_latency_ms\x18\x03 \x01(\x01\x12\x1f\n\x17upscaled_p95_latency_ms\x18\x04 \x01(\x01\"\x8f\x01\n\x0e\x41\x64justResponse\x12\'\n\x05\x66inal\x18\x01 \x01(\x0b\x32\x18.capacity.ResourceVector\x12\x0e\n\x06reward\x18\x02 \x01(\x01\x12 \n\x18\x61pplied_safety_overrides\x18\x03 \x03(\t\x12\x13\n\x0bpolicy_note\x18\x04 \x01(\t\x12\r\n\x05valid\x18\x05 \x01(\x08\x32N\n\rCapacityAgent\x12=\n\x06\x41\x64just\x12\x17.capacity.AdjustRequest\x1a\x18.capacity.AdjustResponse\"\x00\x42(Z&init-capacity-planner/api/gen;capacityb\x06proto3')
+DESCRIPTOR = _descriptor_pool.Default().AddSerializedFile(b'\n\x0b\x61gent.proto\x12\x08\x63\x61pacity\"\x86\x01\n\x0eResourceVector\x12\x0c\n\x04vcpu\x18\x01 \x01(\x03\x12\x0e\n\x06ram_mb\x18\x02 \x01(\x03\x12\x0f\n\x07\x64isk_gb\x18\x03 \x01(\x03\x12\x11\n\tdisk_iops\x18\x04 \x01(\x03\x12\x1c\n\x14\x64isk_throughput_mbps\x18\x05 \x01(\x01\x12\x14\n\x0cwal_rate_mbs\x18\x06 \x01(\x01\"\xc4\x01\n\x0bTestMetrics\x12\x16\n\x0ep95_latency_ms\x18\x01 \x01(\x01\x12\x18\n\x10\x63pu_util_percent\x18\x02 \x01(\x01\x12\x19\n\x11ram_usage_percent\x18\x03 \x01(\x01\x12\x17\n\x0f\x63\x61\x63he_hit_ratio\x18\x04 \x01(\x01\x12\x0b\n\x03qps\x18\x05 \x01(\x01\x12\x15\n\rtx_throughput\x18\x06 \x01(\x01\x12\x17\n\x0fmean_latency_ms\x18\x07 \x01(\x01\x12\x12\n\nerrors_pct\x18\x08 \x01(\x01\"T\n\x0bPolicyState\x12\r\n\x05slack\x18\x01 \x01(\x01\x12\x10\n\x08headroom\x18\x02 \x01(\x01\x12\x12\n\ngrowth_idx\x18\x03 \x01(\x01\x12\x10\n\x08\x63pu_util\x18\x04 \x01(\x01\"(\n\x11PolicyInfoRequest\x12\x13\n\x0bpolicy_name\x18\x01 \x01(\t\"\x8f\x02\n\nPolicyInfo\x12\x0c\n\x04name\x18\x01 \x01(\t\x12\x0f\n\x07version\x18\x02 \x01(\t\x12\x14\n\x0cstate_schema\x18\x03 \x01(\t\x12\x15\n\raction_ratios\x18\x04 \x03(\x01\x12\x19\n\x11headroom_fraction\x18\x05 \x01(\x01\x12\r\n\x05ready\x18\x06 \x01(\x08\x12\x0f\n\x07samples\x18\x07 \x01(\x03\x12\x13\n\x0b\x64\x65scription\x18\x08 \x01(\t\x12\x34\n\x08metadata\x18\t \x03(\x0b\x32\".capacity.PolicyInfo.MetadataEntry\x1a/\n\rMetadataEntry\x12\x0b\n\x03key\x18\x01 \x01(\t\x12\r\n\x05value\x18\x02 \x01(\t:\x02\x38\x01\"\xf1\x01\n\rPolicyRequest\x12\x13\n\x0bpolicy_name\x18\x01 \x01(\t\x12\x15\n\rmodel_version\x18\x02 \x01(\t\x12&\n\x04\x62\x61se\x18\x03 \x01(\x0b\x32\x18.capacity.ResourceVector\x12&\n\x07metrics\x18\x04 \x01(\x0b\x32\x15.capacity.TestMetrics\x12\x1d\n\x15target_p95_latency_ms\x18\x05 \x01(\x01\x12\x1f\n\x17upscaled_p95_latency_ms\x18\x06 \x01(\x01\x12$\n\x05state\x18\x07 \x01(\x0b\x32\x15.capacity.PolicyState\"\x7f\n\x0ePolicyResponse\x12\r\n\x05ratio\x18\x01 \x01(\x01\x12\x0e\n\x06reward\x18\x02 \x01(\x01\x12\x13\n\x0bpolicy_name\x18\x03 \x01(\t\x12\x15\n\rmodel_version\x18\x04 \x01(\t\x12\x13\n\x0b\x64iagnostics\x18\x05 \x03(\t\x12\r\n\x05valid\x18\x06 \x01(\x08\"\xc1\x01\n\x0bObservation\x12$\n\x05state\x18\x01 \x01(\x0b\x32\x15.capacity.PolicyState\x12\x0e\n\x06\x61\x63tion\x18\x02 \x01(\x05\x12\x0e\n\x06reward\x18\x03 \x01(\x01\x12)\n\nnext_state\x18\x04 \x01(\x0b\x32\x15.capacity.PolicyState\x12\x0c\n\x04\x64one\x18\x05 \x01(\x08\x12\r\n\x05month\x18\x06 \x01(\x05\x12\x13\n\x0bpolicy_name\x18\x07 \x01(\t\x12\x0f\n\x07profile\x18\x08 \x01(\t\"\"\n\x0fObserveResponse\x12\x0f\n\x07samples\x18\x01 \x01(\x03\x32\xc5\x01\n\x0e\x43\x61pacityPolicy\x12\x39\n\x04Info\x12\x1b.capacity.PolicyInfoRequest\x1a\x14.capacity.PolicyInfo\x12;\n\x06\x44\x65\x63ide\x12\x17.capacity.PolicyRequest\x1a\x18.capacity.PolicyResponse\x12;\n\x07Observe\x12\x15.capacity.Observation\x1a\x19.capacity.ObserveResponseB<Z:github.com/mgfallen/init-capacity-planner/api/gen;capacityb\x06proto3')
 
 _globals = globals()
 _builder.BuildMessageAndEnumDescriptors(DESCRIPTOR, _globals)
 _builder.BuildTopDescriptorsAndMessages(DESCRIPTOR, 'agent_pb2', _globals)
 if not _descriptor._USE_C_DESCRIPTORS:
   _globals['DESCRIPTOR']._loaded_options = None
-  _globals['DESCRIPTOR']._serialized_options = b'Z&init-capacity-planner/api/gen;capacity'
+  _globals['DESCRIPTOR']._serialized_options = b'Z:github.com/mgfallen/init-capacity-planner/api/gen;capacity'
+  _globals['_POLICYINFO_METADATAENTRY']._loaded_options = None
+  _globals['_POLICYINFO_METADATAENTRY']._serialized_options = b'8\001'
   _globals['_RESOURCEVECTOR']._serialized_start=26
   _globals['_RESOURCEVECTOR']._serialized_end=160
   _globals['_TESTMETRICS']._serialized_start=163
   _globals['_TESTMETRICS']._serialized_end=359
-  _globals['_ADJUSTREQUEST']._serialized_start=362
-  _globals['_ADJUSTREQUEST']._serialized_end=521
-  _globals['_ADJUSTRESPONSE']._serialized_start=524
-  _globals['_ADJUSTRESPONSE']._serialized_end=667
-  _globals['_CAPACITYAGENT']._serialized_start=669
-  _globals['_CAPACITYAGENT']._serialized_end=747
+  _globals['_POLICYSTATE']._serialized_start=361
+  _globals['_POLICYSTATE']._serialized_end=445
+  _globals['_POLICYINFOREQUEST']._serialized_start=447
+  _globals['_POLICYINFOREQUEST']._serialized_end=487
+  _globals['_POLICYINFO']._serialized_start=490
+  _globals['_POLICYINFO']._serialized_end=761
+  _globals['_POLICYINFO_METADATAENTRY']._serialized_start=714
+  _globals['_POLICYINFO_METADATAENTRY']._serialized_end=761
+  _globals['_POLICYREQUEST']._serialized_start=764
+  _globals['_POLICYREQUEST']._serialized_end=1005
+  _globals['_POLICYRESPONSE']._serialized_start=1007
+  _globals['_POLICYRESPONSE']._serialized_end=1134
+  _globals['_OBSERVATION']._serialized_start=1137
+  _globals['_OBSERVATION']._serialized_end=1330
+  _globals['_OBSERVERESPONSE']._serialized_start=1332
+  _globals['_OBSERVERESPONSE']._serialized_end=1366
+  _globals['_CAPACITYPOLICY']._serialized_start=1369
+  _globals['_CAPACITYPOLICY']._serialized_end=1566
 # @@protoc_insertion_point(module_scope)

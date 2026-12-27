@@ -1,0 +1,131 @@
+name: Policy Integration
+
+on:
+  push:
+    branches: [master, main]
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: policy-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  policy-unit:
+    name: Policy unit tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Install Python deps
+        run: pip install "grpcio>=1.80" "protobuf>=6.31.1,<7" numpy
+      - name: Run policy tests
+        run: make test-python
+
+  policy-postgres:
+    name: Go + Python + PostgreSQL (${{ matrix.name }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: capacity-spec
+            spec: examples/capacity-spec.yaml
+            policy: cql
+          - name: short-hl
+            spec: examples/short_hl_spec.yaml
+            policy: cql
+          - name: prod-candidate
+            spec: examples/prod_candidate.yaml
+            policy: cql
+          - name: join-heavy
+            spec: examples/profiles/06-join-heavy-analytics.yaml
+            policy: cql
+          - name: strict-sla
+            spec: examples/profiles/13-strict-sla-uncertain.yaml
+            policy: heuristic
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Install Python deps
+        run: pip install "grpcio>=1.80" "protobuf>=6.31.1,<7" numpy
+      - name: Pull PostgreSQL image
+        run: docker pull postgres:16-alpine
+      - name: Start policy service
+        run: |
+          set -euo pipefail
+          mkdir -p reports
+          python ml_service/server_cql.py --port 50053 \
+            > "reports/policy-${{ matrix.name }}.log" 2>&1 &
+          echo $! > policy.pid
+          python - <<'PY'
+          import socket
+          import sys
+          import time
+
+          for _ in range(60):
+              with socket.socket() as sock:
+                  if sock.connect_ex(("127.0.0.1", 50053)) == 0:
+                      sys.exit(0)
+              time.sleep(1)
+          sys.exit("policy service did not start")
+          PY
+      - name: Run full plan with real PostgreSQL
+        run: |
+          set -euo pipefail
+          go run ./cmd/capacity-planner \
+            -config "${{ matrix.spec }}" \
+            -agent 127.0.0.1:50053 \
+            -policy "${{ matrix.policy }}" \
+            -runs 1 \
+            -episodes 0 \
+            > "reports/${{ matrix.name }}.json" \
+            2> "reports/${{ matrix.name }}.log"
+          cat "reports/${{ matrix.name }}.log"
+      - name: Validate report
+        env:
+          POLICY: ${{ matrix.policy }}
+        run: |
+          python - "${{ matrix.name }}" <<'PY'
+          import json
+          import os
+          import pathlib
+          import sys
+
+          name = sys.argv[1]
+          report = json.loads(pathlib.Path(f"reports/{name}.json").read_text())
+          assert report["final_vector"]["vcpu"] > 0, report["final_vector"]
+          assert report["policy"]["mode"] == "remote", report["policy"]
+          assert report["policy"]["name"] == os.environ["POLICY"], report["policy"]
+          assert report["validation"]["verdict"] in {
+              "balanced", "overprovisioned", "underprovisioned"
+          }, report["validation"]
+          metrics = report["micro_metrics"]
+          assert metrics["p95_latency_ms"] > 0, metrics
+          assert metrics.get("p95_samples", 0) > 0, metrics
+          assert not metrics.get("p95_estimated", False), metrics
+          print(name, report["final_vector"], report["validation"]["verdict"])
+          PY
+      - name: Upload report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: policy-report-${{ matrix.name }}
+          path: reports/
+          if-no-files-found: warn
+      - name: Stop policy service
+        if: always()
+        run: |
+          if [ -f policy.pid ]; then
+            kill "$(cat policy.pid)" || true
+          fi

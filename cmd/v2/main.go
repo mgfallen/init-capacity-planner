@@ -1,11 +1,4 @@
-// Команда v2 — оркестратор алгоритма History-Driven Capacity Planning.
-//
-//   v2 report -hist perf_hist.json -qps 5k,10k -sla 100
-//     Инверсия перф-модели: таблица «сколько ядер под QPS» по профилям.
-//
-//   v2 rl -config spec.yaml -episodes 1 -runs 2 [-horizon 4]
-//     Реальный эпизодический датасет (каждый шаг = Docker-микропрогон,
-//     без синтетических fallback) + эмпирическая политика по месяцам.
+// Команда v2 — History-Driven Capacity Planning: report, rl, apply.
 package main
 
 import (
@@ -33,6 +26,7 @@ import (
 	"github.com/mgfallen/init-capacity-planner/internal/testbench"
 	"github.com/mgfallen/init-capacity-planner/internal/transformer"
 	"github.com/mgfallen/init-capacity-planner/pkg/agent_client"
+	"github.com/mgfallen/init-capacity-planner/pkg/capacity"
 )
 
 func main() {
@@ -127,9 +121,7 @@ func sortedProfiles(ds *perfmodel.Dataset) []string {
 	return out
 }
 
-// rl — реальный эпизодический датасет + обучение CQL + (опц.) применение.
-// Одна команда замыкает контур: реальные микропрогоны -> офлайн-датасет ->
-// python train_cql.py (веса) -> gRPC-применение через server_cql.py.
+// rl собирает датасет, обучает CQL и применяет политику.
 func runRL(args []string) {
 	fs := flag.NewFlagSet("rl", flag.ExitOnError)
 	cfgPath := fs.String("config", "", "path to YAML workload spec")
@@ -285,9 +277,7 @@ func printPolicy(transitions []rl.Transition) {
 	w.Flush()
 }
 
-// apply — сквозное применение обученной политики через gRPC одним Go-руном:
-// сам поднимает server_cql.py, делает реальный микро-тест базовой ноды,
-// вызывает CapacityAgent.Adjust и печатает финальный вектор.
+// apply прогоняет микро-тест, поднимает server_cql.py и применяет решение.
 func runApply(args []string) {
 	fs := flag.NewFlagSet("apply", flag.ExitOnError)
 	cfgPath := fs.String("config", "", "path to YAML workload spec")
@@ -333,13 +323,11 @@ func runTraining(py, weights string) error {
 	return nil
 }
 
-// waitReady опрашивает gRPC-порт, пока server_cql.py не поднимет сервис.
-// Если порт уже занят другим server_cql — продолжаем на нём (единственный
-// допустимый traceback), любой другой сбой старта — ошибка.
+// waitReady ждёт готовности server_cql.py.
 func waitReady(addr string, timeout time.Duration, out *bytes.Buffer) error {
 	deadline := time.Now().Add(timeout)
 	for {
-		c, err := agent_client.NewGRPC(addr)
+		c, err := agent_client.NewGRPCNamed(addr, "")
 		if err == nil {
 			_ = c.Close()
 			return nil
@@ -355,8 +343,7 @@ func waitReady(addr string, timeout time.Duration, out *bytes.Buffer) error {
 	}
 }
 
-// doApply — полный цикл применения: микро-тест -> upscale -> embeded gRPC-сервер
-// CQL -> Adjust -> печать вектора.
+// doApply выполняет микро-тест, upscale, Decide и печать вектора.
 func doApply(ctx context.Context, cfgPath string, microCPU int, py string, port int, dryRun bool) error {
 	raw, err := config.LoadFromFile(cfgPath)
 	if err != nil {
@@ -401,18 +388,37 @@ func doApply(ctx context.Context, cfgPath string, microCPU int, py string, port 
 	}
 	log.Printf("apply: server_cql готов на %s", addr)
 
-	c, err := agent_client.NewGRPC(addr)
+	c, err := agent_client.NewGRPCNamed(addr, "")
 	if err != nil {
 		return err
 	}
 	defer c.Close()
 
-	plan, err := c.Adjust(ctx, base, micro, node.TargetP95LatencyMS, up.ProdP95LatencyMs)
+	info, err := c.Info(ctx)
 	if err != nil {
-		return fmt.Errorf("Adjust: %w", err)
+		return fmt.Errorf("Info: %w", err)
 	}
-	if !plan.Valid {
-		return fmt.Errorf("agent returned invalid plan")
+	headroom := info.HeadroomFraction
+	if headroom <= 0 {
+		headroom = capacity.DefaultHeadroom(config.GetModelParams())
+	}
+	state := capacity.Features(base, base, micro, node.TargetP95LatencyMS,
+		up.ProdP95LatencyMs, headroom, config.GetModelParams().UtilTarget)
+	decision, err := c.Decide(ctx, state, base, micro, node.TargetP95LatencyMS, up.ProdP95LatencyMs)
+	if err != nil {
+		return fmt.Errorf("Decide: %w", err)
+	}
+	if !decision.Valid {
+		return fmt.Errorf("agent returned invalid decision")
+	}
+	final := capacity.HeadroomVector(base, decision.Ratio, headroom)
+	plan := model.FinalCapacityPlan{
+		Vector:                 final,
+		Reward:                 capacity.Reward(base, final, micro, node.TargetP95LatencyMS),
+		AppliedSafetyOverrides: []string{fmt.Sprintf("policy-headroom-%.3f", decision.Ratio*headroom)},
+		PolicyNote: fmt.Sprintf("%s/%s ratio=%.2f headroom=%.3f",
+			info.Name, info.Version, decision.Ratio, decision.Ratio*headroom),
+		Valid: true,
 	}
 
 	type result struct {

@@ -14,17 +14,16 @@ import (
 	"github.com/mgfallen/init-capacity-planner/internal/planner"
 	"github.com/mgfallen/init-capacity-planner/internal/testbench"
 	"github.com/mgfallen/init-capacity-planner/internal/transformer"
+	"github.com/mgfallen/init-capacity-planner/pkg/agent_client"
 )
 
 // Mode выбирает глубину конвейера.
 type Mode int32
 
 const (
-	// ModeAnalytic — аналитический dry-run: теория очередей, downscale/upscale,
-	// локальная RL-политика. Не требует Docker и внешних сервисов.
+	// ModeAnalytic — dry-run без Docker; политика локальная или внешняя.
 	ModeAnalytic Mode = 0
-	// ModeFull — полный конвейер: реальный эфемерный PostgreSQL-микротест
-	// (testcontainers + pgbench) и локальная RL-политика. Требует Docker.
+	// ModeFull — реальный PostgreSQL-микротест и политика; нужен Docker.
 	ModeFull Mode = 1
 )
 
@@ -36,10 +35,20 @@ type Options struct {
 	Episodes int
 	MicroCPU int
 	Timeout  time.Duration
+
+	// PolicyAddr — адрес gRPC-политики; пусто или "local" — локальная.
+	PolicyAddr string
+	// PolicyName — модель в реестре сервиса (cql, heuristic, ...).
+	PolicyName string
+	// Policy — явная реализация порта. Имеет приоритет над PolicyAddr.
+	Policy agent_client.Policy
+	// PolicyTimeout ограничивает Info/Decide/Observe. По умолчанию 2 секунды.
+	PolicyTimeout time.Duration
+	// DisableObserve выключает отправку онлайн-перехода в политику.
+	DisableObserve bool
 }
 
-// withDefaults нормализует опции. Аналитический режим всегда dry-run; в
-// ModeFull DryRun=false означает реальный Docker-микротест.
+// withDefaults нормализует опции; аналитический режим всегда dry-run.
 func (o Options) withDefaults() Options {
 	if o.Mode != ModeFull {
 		o.Mode = ModeAnalytic
@@ -61,15 +70,12 @@ func (o Options) withDefaults() Options {
 
 const semanticVersion = "1.0.0"
 
-// Version возвращает версию фасада и параметры сборки Go-рантайма. Строка
-// стабильна для журналирования и проверок совместимости.
+// Version возвращает версию фасада и Go-рантайма.
 func Version() string {
 	return "capacity-native/" + semanticVersion + " (" + runtime.Version() + " " + runtime.GOOS + "/" + runtime.GOARCH + ")"
 }
 
-// PlanYAML выполняет аналитический конвейер над YAML-спецификацией и
-// возвращает структурированный отчёт. Функция не пишет в stdout/stderr,
-// не создаёт файлов и безопасна для параллельных вызовов.
+// PlanYAML выполняет конвейер и возвращает отчёт без побочных эффектов.
 func PlanYAML(spec []byte, opts Options) (Report, time.Duration, error) {
 	start := time.Now()
 	r, err := plan(spec, opts)
@@ -108,8 +114,7 @@ func plan(specYAML []byte, opts Options) (Report, error) {
 		return nil
 	}
 
-	// Блок 1: строгий разбор и валидация. Parse не меняет глобальные
-	// коэффициенты модели (в отличие от LoadFromFile).
+	// Блок 1: строгий разбор без изменения глобальных ModelParams.
 	raw, err := config.Parse(specYAML)
 	if err != nil {
 		return Report{}, invalidSpec(err)
@@ -158,7 +163,7 @@ func plan(specYAML []byte, opts Options) (Report, error) {
 			return Report{}, internal("real micro-test: %v", microErr)
 		}
 		microSamples = samples
-		micro = aggregateMicro(samples)
+		micro = AggregateMicro(samples)
 	} else {
 		// Синтетическая телеметрия dry-run (Docker не запускается).
 		micro = model.TestMetrics{
@@ -192,14 +197,30 @@ func plan(specYAML []byte, opts Options) (Report, error) {
 		return Report{}, err
 	}
 
-	// Блок 7: локальная политика (без gRPC-агента): Safety Override и награда.
-	finalPlan := localPolicy(baseNode, micro, nodeFuture.TargetP95LatencyMS)
+	// Блок 7: политика возвращает ratio, Go применяет его и Safety Floor.
+	policyClient, policyInfo, policyMode, policyDiag := openPolicy(ctx, opts)
+	headroom := HeadroomFraction(baseNode, recommendedNode)
+	if headroom <= 0 {
+		headroom = policyInfo.HeadroomFraction
+	}
+	if headroom <= 0 {
+		headroom = DefaultHeadroom(p)
+	}
+	state := Features(baseNode, recommendedNode, micro,
+		nodeFuture.TargetP95LatencyMS, up.ProdP95LatencyMs, headroom, p.UtilTarget)
+	finalPlan, policyReport := decidePolicy(ctx, opts, policyMode, policyClient, policyInfo,
+		state, baseNode, baseNowNode, recommendedNode, micro,
+		nodeFuture.TargetP95LatencyMS, up.ProdP95LatencyMs, headroom, raw.InputHash())
+	policyReport.Diagnostics = append(policyDiag, policyReport.Diagnostics...)
 	if !finalPlan.Valid {
 		return Report{}, internal("policy returned invalid plan")
 	}
 	if err := check("policy"); err != nil {
 		return Report{}, err
 	}
+
+	finalCluster := config.ClusterResources(finalPlan.Vector, prepared)
+	validation := ValidatePlan(finalCluster, base, recommended, up, micro)
 
 	return Report{
 		APIVersion:        raw.APIVersion,
@@ -225,7 +246,7 @@ func plan(specYAML []byte, opts Options) (Report, error) {
 		Recommended:      recommended,
 		Confidence:       confidenceMap(ciLo, ciHi),
 		BaseVector:       base,
-		FinalVector:      config.ClusterResources(finalPlan.Vector, prepared),
+		FinalVector:      finalCluster,
 		Downscale:        dp,
 		MicroMetrics:     micro,
 		MicroSamples:     microSamples,
@@ -233,6 +254,8 @@ func plan(specYAML []byte, opts Options) (Report, error) {
 		Reward:           finalPlan.Reward,
 		SafetyRules:      finalPlan.AppliedSafetyOverrides,
 		PolicyNote:       finalPlan.PolicyNote,
+		Policy:           policyReport,
+		Validation:       validation,
 		EvalMetrics:      evalOf(recommended, base, micro),
 	}, nil
 }
@@ -248,8 +271,7 @@ func confidenceMap(lo, hi model.ResourceVector) map[string]Interval {
 	}
 }
 
-// evalOf формирует блок метрик качества (MAPE, OPF, RUI) — та же логика,
-// что в отчёте CLI.
+// evalOf считает MAPE, OPF и RUI.
 func evalOf(recommended, required model.ResourceVector, micro model.TestMetrics) map[string]any {
 	opfMean, opfPer := eval.OPFVector(recommended, required)
 	rui := eval.RUIOfVector(micro.CPUUtilPercent, micro.RAMUsagePercent, 0, eval.DefaultWeights())

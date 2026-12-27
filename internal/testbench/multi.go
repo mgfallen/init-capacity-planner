@@ -15,9 +15,7 @@ import (
 	"github.com/mgfallen/init-capacity-planner/internal/telemetry"
 )
 
-// RunMany выполняет несколько pgbench-прогонов на одном реальном
-// PostgreSQL-контейнере. Контейнер и схема создаются один раз, поэтому
-// повторные сэмплы не платят за initdb и pgbench -i.
+// RunMany выполняет несколько pgbench-прогонов в одном контейнере.
 func (r DockerRunner) RunMany(ctx context.Context, cfg Config, runs int) ([]Result, error) {
 	if cfg.Clients <= 0 {
 		cfg.Clients = 8
@@ -96,8 +94,7 @@ func (r DockerRunner) RunMany(ctx context.Context, cfg Config, runs int) ([]Resu
 	return results, nil
 }
 
-// buildRunCmdWithLog запускает pgbench в /tmp с per-transaction log.
-// Sampling 1% оставляет достаточно данных для p95 и не раздувает лог.
+// buildRunCmdWithLog запускает pgbench с per-transaction log.
 func buildRunCmdWithLog(clients, threads, durationSeconds int, database string, user ...string) []string {
 	parts := append(buildRunCmd(clients, threads, durationSeconds, user...), database)
 	script := "rm -f /tmp/pgbench_log.*; cd /tmp && " +
@@ -142,9 +139,7 @@ func pgDatabaseStats(ctx context.Context, pc testcontainers.Container, cfg Confi
 	return hit, read, true
 }
 
-// parsePgbenchLog разбирает per-transaction log pgbench. Третье поле строки —
-// длительность транзакции в миллисекундах (формат pgbench: client_id
-// transaction_no time script_no ...), поэтому пересчёт не нужен.
+// parsePgbenchLog читает per-transaction log; третье поле — микросекунды.
 func parsePgbenchLog(logText string) []float64 {
 	var latencies []float64
 	for _, line := range strings.Split(logText, "\n") {
@@ -152,19 +147,17 @@ func parsePgbenchLog(logText string) []float64 {
 		if len(fields) < 3 {
 			continue
 		}
-		latencyMS, err := strconv.ParseFloat(fields[2], 64)
-		if err != nil || latencyMS < 0 {
+		latencyUS, err := strconv.ParseFloat(fields[2], 64)
+		if err != nil || latencyUS < 0 {
 			continue
 		}
-		latencies = append(latencies, latencyMS)
+		latencies = append(latencies, latencyUS/1000.0)
 	}
 	sort.Float64s(latencies)
 	return latencies
 }
 
-// percentile возвращает значение по методу ближайшего ранга: для p95 и 5
-// сэмплов это пятый (максимальный) элемент, а не четвёртый. Так измеренный
-// хвост не занижается на коротких логах pgbench.
+// percentile возвращает значение по методу ближайшего ранга.
 func percentile(sorted []float64, p float64) float64 {
 	if len(sorted) == 0 {
 		return 0

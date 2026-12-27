@@ -1,17 +1,4 @@
-"""
-Отличие от прежнего каркаса (agent.py): здесь
-  * Q(s,a) — функция аппроксимации (слойная MLP), принимает (признаки состояния,
-    one-hot действия) и возвращает скалярное значение;
-  * обучается корректный CQL-объектив:
-        L = Bellman(TD) + alpha * E_s[ logsumexp_a Q(s,a) - E_{a~data}[Q(s,a)] ]
-    где вторая часть занижает Q на не посещённых данных действиях (консерватизм),
-    устойчивый к overestimation при distribution shift;
-  * есть target-сеть и Adam.
-
-Используется для обучения на офлайн-датасете переходов (s, a, r, s'), собранном
-из эфемерных микропроб (в демонстрационном прогоне — из модельной генерации,
-поскольку в песочнице нет доступа к Docker-демону).
-"""
+"""CQL-агент: MLP Q-функция, CQL-объектив, target-сеть и Adam."""
 
 from __future__ import annotations
 
@@ -33,28 +20,30 @@ def relu(x):
 
 def mlp_forward(x, params):
     """x: (N, in) -> (out=1,), returns (out, activations)."""
-    acts = [x]
-    a = x
-    for w, b in params[:-1]:
-        a = relu(a @ w.T + b)
-        acts.append(a)
-    w, b = params[-1]
-    return a @ w.T + b, acts
+    # Подавляем ложные floating warnings macOS BLAS.
+    with np.errstate(all="ignore"):
+        acts = [x]
+        a = x
+        for w, b in params[:-1]:
+            a = relu(a @ w.T + b)
+            acts.append(a)
+        w, b = params[-1]
+        return a @ w.T + b, acts
 
 
 def mlp_backward(dout, x, params, acts):
     """Обратное распространение: dout (N, out) -> градиенты (param-список (dw,db))."""
-    grads = [None] * len(params)
-    n = x.shape[0]
-    w, b = params[-1]
-    a = acts[-1]
-    grads[-1] = (dout.T @ a, dout.sum(0))
-    grad = dout @ w  # (N, hidden)
-    for i in range(len(params) - 2, -1, -1):
-        w, b = params[i]
-        g_act = grad * (acts[i + 1] > 0)  # ReLU'
-        grads[i] = (g_act.T @ acts[i], g_act.sum(0))
-        grad = g_act @ w
+    with np.errstate(all="ignore"):
+        grads = [None] * len(params)
+        w, b = params[-1]
+        a = acts[-1]
+        grads[-1] = (dout.T @ a, dout.sum(0))
+        grad = dout @ w  # (N, hidden)
+        for i in range(len(params) - 2, -1, -1):
+            w, b = params[i]
+            g_act = grad * (acts[i + 1] > 0)  # ReLU'
+            grads[i] = (g_act.T @ acts[i], g_act.sum(0))
+            grad = g_act @ w
     return grads
 
 
@@ -110,23 +99,26 @@ class CQLAgent:
     def train_step(self, S, A_idx, R, S_next, done):
         n = S.shape[0]
         self._t += 1
-        Q = self.online_q(S)                                  # (n, nA)
-        with np.errstate(over="ignore"):
+        with np.errstate(all="ignore"):
+            Q = self.online_q(S)                              # (n, nA)
             Q_target = self.target_q(S_next).max(axis=1)      # (n,)
+        Q_target = np.clip(Q_target, -1e3, 1e3)
         Q_data = Q[np.arange(n), A_idx]
 
         y = R + self.gamma * (1.0 - done) * Q_target           # TD-таргет
+        y = np.clip(y, -1e3, 1e3)
         td = np.mean((Q_data - y) ** 2)
 
         # CQL-регуляризатор: logsumexp(Q(s)) - Q(s, a_data).
-        p = np.exp(Q - stable_logsumexp(Q))                    # softmax (n,nA)
         lse = stable_logsumexp(Q)[:, 0]
+        p = np.exp(np.clip(Q - lse[:, None], -30.0, 0.0))       # softmax (n,nA)
         reg = np.mean(lse - Q_data)
         loss = td + self.alpha * reg
 
-        # Градиент потерь по Q-выходам.
+        # Клип Q-градиента защищает от NaN при distribution shift.
         U = (self.alpha / n) * p
         U[np.arange(n), A_idx] += (2.0 / n) * (Q_data - y) - (self.alpha / n)
+        U = np.clip(U, -10.0, 10.0)
 
         # Backprop через общую сеть (все состояния x все действия).
         nA = self.n_actions
@@ -136,6 +128,13 @@ class CQLAgent:
         _, acts = mlp_forward(X, self.online)
         dU = U.reshape(n * nA, 1)
         grads = mlp_backward(dU, X, self.online, acts)
+        # Глобальный клип нормы на слой: страхует от редких выбросов.
+        clipped = []
+        for dw, db in grads:
+            norm = float(np.sqrt(np.sum(dw ** 2) + np.sum(db ** 2)))
+            scale = 5.0 / norm if norm > 5.0 else 1.0
+            clipped.append((dw * scale, db * scale))
+        grads = clipped
 
         corr1 = 1 - 0.9 ** self._t
         corr2 = 1 - 0.999 ** self._t
@@ -153,6 +152,9 @@ class CQLAgent:
             mhb = vm / corr1
             vhb = vv / corr2
             b -= self.lr * mhb / (np.sqrt(vhb) + 1e-8)
+            # Последний рубеж: параметры обязаны остаться конечными.
+            w[:] = np.nan_to_num(w, nan=0.0, posinf=1e3, neginf=-1e3)
+            b[:] = np.nan_to_num(b, nan=0.0, posinf=1e3, neginf=-1e3)
 
         # Плавное обновление target-сети.
         for (tw, tb), (w, b) in zip(self.target, self.online):

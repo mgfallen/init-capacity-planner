@@ -1,7 +1,4 @@
-// Команда capacity-planner — оркестратор гибридной модели Initial Capacity
-// Planning. Собирает конвейер Блоков 1–8: спецификация нагрузки (YAML) ->
-// нормализация -> аналитическое ядро (нижняя граница) -> сжатие ->
-// эфемерный микро-тест -> upscale -> RL-агент (CQL) -> финальный вектор.
+// capacity-planner собирает конвейер Initial Capacity Planning.
 package main
 
 import (
@@ -23,18 +20,22 @@ import (
 	"github.com/mgfallen/init-capacity-planner/internal/testbench"
 	"github.com/mgfallen/init-capacity-planner/internal/transformer"
 	"github.com/mgfallen/init-capacity-planner/pkg/agent_client"
+	"github.com/mgfallen/init-capacity-planner/pkg/capacity"
 )
 
 // runConfig — параметры запуска конвейера.
 type runConfig struct {
 	ConfigPath string
 	AgentAddr  string // адрес ml_service (gRPC); пусто/“local” — локальная политика
+	PolicyName string // модель в реестре сервиса: cql, heuristic, ...
 	DryRun     bool   // режим валидации без реального запуска Docker-теста
 	TimeIt     bool
 	Runs       int // число повторных микро-прогонов на конфигурацию
 	Episodes   int // число RG-эпизодов (rollout) для офлайн-датасета; 0 = legacy-путь
 	MicroCPU   int // ядра микроконтейнера (стенд), не зависят от аналитического base
 }
+
+const policyTimeout = 2 * time.Second
 
 func main() {
 	rc := parseFlags()
@@ -47,6 +48,7 @@ func parseFlags() runConfig {
 	var rc runConfig
 	flag.StringVar(&rc.ConfigPath, "config", "", "path to YAML workload specification")
 	flag.StringVar(&rc.AgentAddr, "agent", "local", "ml_service gRPC address or \"local\"")
+	flag.StringVar(&rc.PolicyName, "policy", "", "model name in the policy registry (cql, heuristic)")
 	flag.BoolVar(&rc.DryRun, "dry-run", false, "validate pipeline analytically without Docker micro-test")
 	flag.BoolVar(&rc.TimeIt, "time", false, "print stage timing")
 	flag.IntVar(&rc.Runs, "runs", 3, "repeated micro-test runs per config (for empirical SE)")
@@ -112,7 +114,7 @@ func run(rc runConfig) error {
 		dp.ScaleFactor, dp.MicroDataGB, dp.MicroQPS, dp.MicroConnections, dp.MicroBufferMB)
 
 	// Блок 7: RL-агент (CQL) по gRPC или локальная политика.
-	agent := agentClient(rc.AgentAddr)
+	agent := agentClient(rc.AgentAddr, rc.PolicyName)
 	defer agent.Close()
 
 	var micro model.TestMetrics
@@ -127,17 +129,25 @@ func run(rc runConfig) error {
 			TxThroughput:  float64(dp.MicroQPS),
 		}
 	} else {
-		micro, err = testbench.RunMicroTest(ctx, dp, int64(rc.MicroCPU))
-		if err != nil {
-			// Даже при недоступности Docker конвейер выдаёт аналитический ответ.
+		runs := rc.Runs
+		if runs < 1 {
+			runs = 1
+		}
+		samples, microErr := testbench.RunMicroTestsWithParams(
+			ctx, dp, int64(rc.MicroCPU), config.GetModelParams(), runs,
+		)
+		if microErr != nil {
+			// Без Docker остаётся аналитическая оценка.
 			microSource = "fallback(analytical)"
-			log.Printf("warning: micro-test unavailable, falling back to analytical estimate: %v", err)
+			log.Printf("warning: micro-test unavailable, falling back to analytical estimate: %v", microErr)
 			micro = model.TestMetrics{
 				P95LatencyMs:  nodeFuture.TargetP95LatencyMS * 0.80,
 				MeanLatencyMs: nodeFuture.TargetP95LatencyMS * 0.50,
 				QPS:           float64(dp.MicroQPS),
 				TxThroughput:  float64(dp.MicroQPS),
 			}
+		} else {
+			micro = capacity.AggregateMicro(samples)
 		}
 	}
 	log.Printf("[5] микро-тест [%s]: p95=%.2fms mean=%.2fms tps=%.0f cpu=%.1f%% ram=%.1f%% cache_hit=%.2f errors=%.2f%%",
@@ -196,28 +206,104 @@ func run(rc runConfig) error {
 		}
 	}
 
-	// Блок 7-8: корректировка агентом (уровень ноды) и финальный вектор.
-	plan, err := agent.Adjust(ctx, baseNode, micro, nodeFuture.TargetP95LatencyMS, up.ProdP95LatencyMs)
+	// Блок 7: политика возвращает только долю доверительного запаса.
+	infoCtx, cancelInfo := context.WithTimeout(ctx, policyTimeout)
+	info, err := agent.Info(infoCtx)
+	cancelInfo()
 	if err != nil {
-		return fmt.Errorf("agent adjust: %w", err)
+		log.Printf("warning: policy Info failed (%v), using local policy", err)
+		agent = agent_client.LocalPolicy{}
+		info, _ = agent.Info(ctx)
 	}
-	if !plan.Valid {
-		return fmt.Errorf("agent returned invalid plan")
+	headroom := capacity.HeadroomFraction(baseNode, recommendedNode)
+	if headroom <= 0 {
+		headroom = info.HeadroomFraction
 	}
-	log.Printf("[7-8] RL-агент [%s]: policy=%q reward=%.3f overrides=%v final_node=%+v",
-		rc.AgentAddr, plan.PolicyNote, plan.Reward, plan.AppliedSafetyOverrides, plan.Vector)
+	if headroom <= 0 {
+		headroom = capacity.DefaultHeadroom(config.GetModelParams())
+	}
+	state := capacity.Features(baseNode, recommendedNode, micro,
+		nodeFuture.TargetP95LatencyMS, up.ProdP95LatencyMs, headroom,
+		config.GetModelParams().UtilTarget)
+	decideCtx, cancelDecide := context.WithTimeout(ctx, policyTimeout)
+	decision, err := agent.Decide(decideCtx, state, baseNode, micro,
+		nodeFuture.TargetP95LatencyMS, up.ProdP95LatencyMs)
+	cancelDecide()
+	if err != nil || !decision.Valid {
+		reason := "policy returned invalid decision"
+		if err != nil {
+			reason = err.Error()
+		}
+		log.Printf("warning: policy Decide failed (%s), using local fallback", reason)
+		decision = agent_client.Decision{
+			Valid: true, PolicyName: "local", ModelVersion: "fallback",
+			Diagnostics: []string{reason},
+		}
+		info = agent_client.Info{Name: "local", Version: "fallback", StateSchema: "v1", Ready: true}
+	}
+
+	// Блок 8: Go применяет ratio, Safety Floor и агрегирует ресурсы.
+	finalNode := capacity.RatioVector(baseNode, recommendedNode, decision.Ratio)
+	finalNode = model.SafeFloor(finalNode, baseNowNode)
+	overrides := []string{fmt.Sprintf("policy-headroom-%.3f", decision.Ratio*headroom)}
+	if decision.Ratio == 0 {
+		overrides = []string{"base-vector-pass-through"}
+	}
+	plan := model.FinalCapacityPlan{
+		Vector:                 finalNode,
+		Reward:                 capacity.Reward(baseNode, finalNode, micro, nodeFuture.TargetP95LatencyMS),
+		AppliedSafetyOverrides: overrides,
+		PolicyNote: fmt.Sprintf("%s/%s ratio=%.2f headroom=%.3f",
+			info.Name, info.Version, decision.Ratio, decision.Ratio*headroom),
+		Valid: true,
+	}
+	policyMode := "local"
+	if info.Name != "local" && rc.AgentAddr != "" && rc.AgentAddr != "local" {
+		policyMode = "remote"
+	}
+	policyReport := capacity.PolicyReport{
+		Mode: policyMode, Name: info.Name, Version: info.Version,
+		StateSchema: info.StateSchema, Ready: info.Ready, Samples: info.Samples,
+		Ratio: decision.Ratio, HeadroomFraction: headroom,
+		ModelHeadroomFraction: info.HeadroomFraction,
+		ActionRatios:          info.ActionRatios, RemoteReward: decision.Reward,
+		State: capacity.PolicyStateReport{
+			Slack: state.Slack, Headroom: state.Headroom,
+			GrowthIdx: state.GrowthIdx, CPUUtil: state.CPUUtil,
+		},
+		Diagnostics: decision.Diagnostics,
+	}
+
+	// Каждый расчёт отправляет онлайн-переход в политику.
+	if policyMode == "remote" {
+		observeCtx, cancelObserve := context.WithTimeout(ctx, policyTimeout)
+		n, obsErr := agent.Observe(observeCtx, agent_client.Observation{
+			State: state, Action: capacity.ActionIndex(info.ActionRatios, decision.Ratio),
+			Reward: plan.Reward, NextState: state, Done: true, Month: 1,
+			Policy: info.Name, Profile: raw.InputHash(),
+		})
+		cancelObserve()
+		if obsErr != nil {
+			log.Printf("warning: policy observe: %v", obsErr)
+		} else {
+			policyReport.Samples = n
+			log.Printf("[7] онлайн-наблюдений у политики: %d", n)
+		}
+	}
+	log.Printf("[7-8] RL-агент [%s/%s]: ratio=%.2f note=%q reward=%.3f final_node=%+v",
+		info.Name, info.Version, decision.Ratio, plan.PolicyNote, plan.Reward, plan.Vector)
 	log.Printf("[8] всего этапов пройдено; формирую итоговый отчёт.")
 
-	return emitReport(raw, prepared, baseNow, base, baseNode, dp, micro, up, ciLo, ciHi, recommended, plan, cv, rc.Episodes)
+	return emitReport(raw, prepared, baseNow, base, baseNode, dp, micro, up, ciLo, ciHi,
+		recommended, plan, policyReport, cv, rc.Episodes)
 }
 
-// agentClient выбирает реализацию Блока 7: gRPC-клиент к ml_service либо
-// локальную детерминированную политику.
-func agentClient(addr string) agent_client.Adjuster {
+// agentClient возвращает gRPC-политику или локальный fallback.
+func agentClient(addr, policyName string) agent_client.Policy {
 	if addr == "" || addr == "local" {
 		return agent_client.LocalPolicy{}
 	}
-	c, err := agent_client.NewGRPC(addr)
+	c, err := agent_client.NewGRPCNamed(addr, policyName)
 	if err != nil {
 		log.Printf("warning: ml_service unreachable (%v), using local policy", err)
 		return agent_client.LocalPolicy{}
@@ -225,13 +311,12 @@ func agentClient(addr string) agent_client.Adjuster {
 	return c
 }
 
-// emitReport формирует итоговый отчёт в JSON (все ресурсные векторы — уровня
-// кластера; per-node вектор показывается отдельно для топологии шардов).
+// emitReport печатает JSON-отчёт по кластеру.
 func emitReport(raw config.RawSpec, clusterSpec config.PreparedSpec,
 	baseNow, base, perNode model.ResourceVector, dp transformer.DownscaleParams,
 	micro model.TestMetrics, up transformer.UpscaledReport,
 	ciLo, ciHi, recommended model.ResourceVector, plan model.FinalCapacityPlan,
-	cv float64, episodes int) error {
+	policyReport capacity.PolicyReport, cv float64, episodes int) error {
 
 	type interval struct {
 		Lo float64 `json:"lo"`
@@ -262,6 +347,8 @@ func emitReport(raw config.RawSpec, clusterSpec config.PreparedSpec,
 		Reward             float64                     `json:"reward"`
 		SafetyRules        []string                    `json:"safety_overrides"`
 		PolicyNote         string                      `json:"policy_note"`
+		Policy             capacity.PolicyReport       `json:"policy"`
+		Validation         capacity.ValidationReport   `json:"validation"`
 		EvalMetrics        map[string]any              `json:"eval_metrics"`
 	}
 	ci := map[string]interval{
@@ -272,6 +359,8 @@ func emitReport(raw config.RawSpec, clusterSpec config.PreparedSpec,
 		"disk_throughput_mbps": {Lo: ciLo.DiskThroughputMBs, Hi: ciHi.DiskThroughputMBs},
 		"wal_rate_mbs":         {Lo: ciLo.WALRateMBs, Hi: ciHi.WALRateMBs},
 	}
+	finalCluster := config.ClusterResources(plan.Vector, clusterSpec)
+	validation := capacity.ValidatePlan(finalCluster, base, recommended, up, micro)
 	r := report{
 		APIVersion:        raw.APIVersion,
 		Kind:              raw.Kind,
@@ -296,13 +385,15 @@ func emitReport(raw config.RawSpec, clusterSpec config.PreparedSpec,
 		Recommended:        recommended,
 		ConfidenceInterval: ci,
 		BaseVector:         base,
-		FinalVector:        config.ClusterResources(plan.Vector, clusterSpec),
+		FinalVector:        finalCluster,
 		Downscale:          dp,
 		MicroMetrics:       micro,
 		Upscaled:           up,
 		Reward:             plan.Reward,
 		SafetyRules:        plan.AppliedSafetyOverrides,
 		PolicyNote:         plan.PolicyNote,
+		Policy:             policyReport,
+		Validation:         validation,
 		EvalMetrics:        evalOf(recommended, base, micro),
 	}
 	out, err := json.MarshalIndent(r, "", "  ")
@@ -313,11 +404,7 @@ func emitReport(raw config.RawSpec, clusterSpec config.PreparedSpec,
 	return err
 }
 
-// evalOf формирует блок метрик качества (MAPE, OPF, RUI).
-// OPF считается по рекомендации относительно аналитически требуемых ресурсов
-// (избыточность от доверительного запаса); RUI — по наблюдаемой утилизации
-// микро-теста; MAPE — заполняется против измеренных фактических ресурсов
-// (в dry-run недоступны, помечается флагом).
+// evalOf считает MAPE, OPF и RUI.
 func evalOf(recommended, required model.ResourceVector, micro model.TestMetrics) map[string]any {
 	opfMean, opfPer := eval.OPFVector(recommended, required)
 	rui := eval.RUIOfVector(micro.CPUUtilPercent, micro.RAMUsagePercent, 0, eval.DefaultWeights())

@@ -13,8 +13,8 @@
 | 4 | `internal/transformer` | Downscale: сжатие до параметров микро-теста |
 | 5 | `internal/testbench` + `telemetry` | Эфемерный PostgreSQL (testcontainers-go, cgroups) + pgbench |
 | 6 | `internal/transformer` | Upscale: обратное проецирование, компенсация Cache Hit Ratio |
-| 7 | `pkg/agent_client` + `ml_service` | RL-агент (CQL) по gRPC, пересчёт вектора, Safety Overrides |
-| 8 | `cmd/capacity-planner` | Финальный верифицированный вектор ресурсов |
+| 7 | `pkg/agent_client` + `ml_service` | Политика по gRPC: модель возвращает `ratio`, Go применяет его и держит Safety Floor |
+| 8 | `cmd/capacity-planner` | Финальный вектор, метаданные модели и сверка over/under-provisioning |
 
 ## Входная спецификация
 
@@ -49,8 +49,15 @@ make test-real   # реальный PostgreSQL-микротест, нужен Do
 после каждого прогона. Если лог недоступен, P95 оценивается как
 `mean * P95TailFactor`, а в отчёте выставляется `p95_estimated: true`.
 
-В CI job `real-postgres` запускает этот же тест на Ubuntu с Docker. Локально
-без Docker тест пропускается:
+В CI job `policy-postgres` поднимает Python `server_cql.py`, запускает
+`cmd/capacity-planner` в full mode и проверяет живой отчёт. Матрица:
+`capacity-spec`, `short_hl_spec`, `prod_candidate`, `06-join-heavy-analytics`,
+`13-strict-sla-uncertain` (heuristic). Для каждого профиля проверяются remote-политика,
+измеренный P95 (`p95_samples > 0`, `p95_estimated=false`) и вердикт
+`validation`. Отчёты и логи сохраняются в artifacts.
+Job `policy-unit` запускает `make test-python` на Python 3.11.
+
+Локально без Docker тест пропускается:
 
 ```
 CAPACITY_DOCKER_TEST=1 go test ./pkg/capacity -run FullModeReal -v -count=1
@@ -62,20 +69,71 @@ CAPACITY_DOCKER_TEST=1 go test ./pkg/capacity -run FullModeReal -v -count=1
 go run ./cmd/capacity-planner -config examples/capacity-spec.yaml -dry-run
 ```
 
-## Запуск полного конвейера (с Docker + Python-CQL)
+## Политика и онлайн-обучение
 
-1. Запустить ML-агент:
+Контракт `CapacityPolicy` разделяет ответственность:
+
+- Python (`ml_service`, `CapacityPolicy`) владеет только моделью и возвращает
+  `ratio` — какую долю рекомендованного запаса оставить;
+- Go (`pkg/capacity`) строит состояние, применяет
+  `final = base + ratio * (recommended - base)`, держит Safety Floor,
+  агрегирует шарды и пересчитывает награду. Поэтому `ratio=0` — аналитическая
+  база, `ratio=1` — ровно рекомендация, а модель не может заказать больше неё.
+
+`Info` отдаёт метаданные модели: имя, версию, схему состояния, набор действий,
+`headroom_fraction`, готовность и размер онлайн-буфера. Поэтому к одному порту
+можно подключать разные алгоритмы; сейчас доступны `cql` и `heuristic`.
+
+Холодный старт (M4): на нулевой итерации датасета нет. CQL без весов работает
+как консервативная эвристика (`source=cold-start`, `ready=true`) и не требует
+предварительного файла. Каждый расчёт может отправить `Observe`; переходы
+складываются в `ml_service/online_dataset.jsonl` и учитываются при следующем
+обучении.
+
+1. Сгенерировать стабы (если контракт менялся):
    ```
-   python -m grpc_tools.protoc -I api/proto --python_out=ml_service \
-       --grpc_python_out=ml_service api/proto/agent.proto
-   python ml_service/server.py --port 50051
+   export BUF_CACHE_DIR="$TMPDIR/bufcache"
+   PATH="$PATH:$(go env GOPATH)/bin" buf generate
    ```
-2. Запустить оркестратор:
+2. Запустить политику:
+   ```
+   python ml_service/server_cql.py --port 50053          # CQL, cold-start ок
+   python ml_service/server.py --port 50051 --model heuristic
+   ```
+3. Запустить оркестратор:
    ```
    go run ./cmd/capacity-planner -config examples/capacity-spec.yaml \
-       -agent localhost:50051
+       -agent localhost:50053 -policy cql
    ```
-   Если агент недоступен — автоматически срабатывает локальная политика.
+   `-policy heuristic` выбирает baseline из того же реестра. Если сервис
+   недоступен, Go не падает: срабатывает локальная политика, а причина попадает
+   в `policy.diagnostics`.
+
+В отчёте появились два блока:
+
+- `policy` — модель, версия, `ratio`, `headroom_fraction`, состояние и
+  диагностика;
+- `validation` — `balanced` / `overprovisioned` / `underprovisioned`,
+  проценты относительно `base_vector` и `recommended`, нарушения SLA.
+
+### Детали реализации
+
+- Состояние `v1`: `[slack, headroom, growth_idx, cpu_util]`, все признаки
+  нормированы. `headroom` — запас `recommended - base`.
+- `ratio=0` возвращает базу, `ratio=1` — рекомендацию. Диск не растёт от
+  performance-headroom, только от собственного запаса рекомендации.
+- `overprovisioned` ставится при превышении рекомендации более чем на 5%.
+  `underprovisioned` важнее: он срабатывает при заказе ниже базы, ошибках
+  микро-теста выше 1% или нарушении SLA.
+- CQL без весов работает эвристикой и пишет `source=cold-start`; эвристика
+  также ограничивает CQL снизу, если SLA под угрозой.
+- `Observe` складывает переходы в `ml_service/online_dataset.jsonl`.
+  `train_cql.py` читает и этот JSONL, и старый `offline_dataset.json`,
+  делит данные на train/val/test и сохраняет метаданные в `.npz`.
+- pgbench пишет длительность транзакции в микросекундах; P95 переводится
+  в миллисекунды до расчёта SLA.
+- CQL клипует TD-цель, Q-градиент и норму градиента, чтобы обучение не
+  уходило в NaN на редких переходах.
 
 ## Генерация gRPC-стабов
 

@@ -12,9 +12,7 @@ type Interval struct {
 	Hi float64 `json:"hi"`
 }
 
-// Report — итоговый отчёт аналитического конвейера. Схема повторяет отчёт
-// cmd/capacity-planner в dry-run-режиме, чтобы HTTP-клиенты и CLI видели
-// одинаковый контракт.
+// Report — итоговый отчёт конвейера; схема общая с CLI.
 type Report struct {
 	APIVersion        string                      `json:"api_version"`
 	Kind              string                      `json:"kind"`
@@ -41,5 +39,7 @@ type Report struct {
 	Reward            float64                     `json:"reward"`
 	SafetyRules       []string                    `json:"safety_overrides"`
 	PolicyNote        string                      `json:"policy_note"`
+	Policy            PolicyReport                `json:"policy"`
+	Validation        ValidationReport            `json:"validation"`
 	EvalMetrics       map[string]any              `json:"eval_metrics"`
 }

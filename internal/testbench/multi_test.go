@@ -6,11 +6,11 @@ import (
 )
 
 func TestParsePgbenchLogAndMeasuredP95(t *testing.T) {
-	logText := `0 1 10.000 0
-0 2 20.000 0
-0 3 30.000 0
-0 4 40.000 0
-0 5 50.000 0
+	logText := `0 1 10000 0
+0 2 20000 0
+0 3 30000 0
+0 4 40000 0
+0 5 50000 0
 `
 	latencies := parsePgbenchLog(logText)
 	if len(latencies) != 5 {
