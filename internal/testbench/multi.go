@@ -58,7 +58,8 @@ func (r DockerRunner) RunMany(ctx context.Context, cfg Config, runs int) ([]Resu
 		hitBefore, readBefore, statsBefore := pgDatabaseStats(ctx, pc, cfg)
 		cgStart := collector.Sample(ctx, pc)
 
-		runCmd := buildRunCmdWithLog(cfg.Clients, cfg.Threads, cfg.DurationSeconds, cfg.Database, cfg.Username)
+		runCmd := buildRunCmdWithLog(
+			cfg.Clients, cfg.Threads, cfg.DurationSeconds, cfg.Rate, cfg.Database, cfg.Username)
 		raw, err := pgbenchExec(ctx, pc, runCmd)
 		if err != nil {
 			return nil, fmt.Errorf("pgbench run %d: %w", i+1, err)
@@ -94,9 +95,9 @@ func (r DockerRunner) RunMany(ctx context.Context, cfg Config, runs int) ([]Resu
 	return results, nil
 }
 
-// buildRunCmdWithLog запускает pgbench с per-transaction log.
-func buildRunCmdWithLog(clients, threads, durationSeconds int, database string, user ...string) []string {
-	parts := append(buildRunCmd(clients, threads, durationSeconds, user...), database)
+// buildRunCmdWithLog запускает pgbench с target rate и per-transaction log.
+func buildRunCmdWithLog(clients, threads, durationSeconds, rate int, database string, user ...string) []string {
+	parts := append(buildRunCmdWithRate(clients, threads, durationSeconds, rate, user...), database)
 	script := "rm -f /tmp/pgbench_log.*; cd /tmp && " +
 		strings.Join(parts, " ") + " -l --sampling-rate=0.01"
 	return []string{"sh", "-c", script}

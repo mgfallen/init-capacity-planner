@@ -43,14 +43,23 @@ func buildInitCmd(scale int, user ...string) []string {
 	return appendConn(cmd, user)
 }
 
-// buildRunCmd формирует команду транзакционного прогона pgbench.
+// buildRunCmd формирует команду транзакционного прогона без rate limit.
 func buildRunCmd(clients, threads, durationSeconds int, user ...string) []string {
-	return appendConn([]string{
+	return buildRunCmdWithRate(clients, threads, durationSeconds, 0, user...)
+}
+
+// buildRunCmdWithRate формирует команду pgbench с целевым TPS; rate <= 0 — без лимита.
+func buildRunCmdWithRate(clients, threads, durationSeconds, rate int, user ...string) []string {
+	cmd := []string{
 		"pgbench", "-c", strconv.Itoa(clients),
 		"-j", strconv.Itoa(threads),
 		"-T", strconv.Itoa(durationSeconds),
 		"-n", // без повторной инициализации
-	}, user)
+	}
+	if rate > 0 {
+		cmd = append(cmd, "-R", strconv.Itoa(rate))
+	}
+	return appendConn(cmd, user)
 }
 
 // appendConn добавляет TCP-адрес и явную роль БД (-U): без -U pgbench
