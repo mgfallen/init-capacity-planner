@@ -33,6 +33,36 @@
 
 Пример: `examples/capacity-spec.yaml`; набор профилей — `examples/profiles/`.
 
+### Опциональная схема
+
+Секция `schema` задаёт таблицы, размеры строк и индексы. Если она отсутствует,
+работает legacy-оценка через `schema_and_growth.indexes_per_table`. Схема
+используется для размера heap/index, DDL и smoke-загрузки; `schema_source` в
+отчёте равен `declared` или `legacy`.
+
+```yaml
+schema:
+  tables:
+    orders:
+      rows: 1000000
+      row_bytes: 256
+      columns:
+        - {name: tenant_id, type: bigint, not_null: true}
+        - {name: order_id, type: bigint, not_null: true}
+        - {name: customer_id, type: bigint}
+      primary_key: [tenant_id, order_id]
+      fillfactor: 90
+      indexes:
+        - {name: orders_customer_idx, columns: [tenant_id, customer_id], key_bytes: 16}
+```
+
+Проверка DDL и smoke-строк:
+
+```bash
+go run ./cmd/schema -config examples/schema-spec.yaml -ddl
+go run ./cmd/schema -config examples/schema-spec.yaml -rows 5
+```
+
 ## Сборка и тесты
 
 ```

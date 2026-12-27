@@ -29,12 +29,14 @@ const (
 
 // Options — параметры расчёта.
 type Options struct {
-	Mode     Mode
-	DryRun   bool
-	Runs     int
-	Episodes int
-	MicroCPU int
-	Timeout  time.Duration
+	Mode                Mode
+	DryRun              bool
+	Runs                int
+	Episodes            int
+	MicroCPU            int
+	MicroMeasureSeconds int
+	MicroWarmupSeconds  int
+	Timeout             time.Duration
 
 	// PolicyAddr — адрес gRPC-политики; пусто или "local" — локальная.
 	PolicyAddr string
@@ -156,8 +158,9 @@ func plan(specYAML []byte, opts Options) (Report, error) {
 		if runs < 1 {
 			runs = 1
 		}
-		samples, microErr := testbench.RunMicroTestsWithParams(
+		samples, microErr := testbench.RunMicroTestsWithSettings(
 			ctx, dp, int64(opts.MicroCPU), p, runs,
+			opts.MicroWarmupSeconds, opts.MicroMeasureSeconds,
 		)
 		if microErr != nil {
 			return Report{}, internal("real micro-test: %v", microErr)
@@ -222,10 +225,21 @@ func plan(specYAML []byte, opts Options) (Report, error) {
 	finalCluster := config.ClusterResources(finalPlan.Vector, prepared)
 	validation := ValidatePlan(finalCluster, base, recommended, up, micro)
 
+	schemaSource, schemaHash, schemaTables, schemaIndexes := "legacy", "", 0, 0
+	if raw.Schema != nil {
+		schemaSource = "declared"
+		schemaHash = raw.Schema.Hash()
+		schemaTables = raw.Schema.TableCount()
+		schemaIndexes = raw.Schema.IndexCount()
+	}
 	return Report{
 		APIVersion:        raw.APIVersion,
 		Kind:              raw.Kind,
 		InputHash:         raw.InputHash(),
+		SchemaSource:      schemaSource,
+		SchemaHash:        schemaHash,
+		SchemaTables:      schemaTables,
+		SchemaIndexes:     schemaIndexes,
 		ModelParams:       p,
 		HorizonMonths:     prepared.HorizonMonths,
 		QPSGrowthPerYear:  prepared.QPSGrowthPercentPerYear,

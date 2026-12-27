@@ -27,10 +27,15 @@ func RunMicroTestWithParams(ctx context.Context, dp transformer.DownscaleParams,
 	return metrics[0], nil
 }
 
-// RunMicroTestsWithParams выполняет runs реальных прогонов на одном
-// PostgreSQL-контейнере. Возвращает по одному TestMetrics на прогон.
+// RunMicroTestsWithParams выполняет runs с дефолтными 30/180 секундами.
 func RunMicroTestsWithParams(ctx context.Context, dp transformer.DownscaleParams,
 	cores int64, p config.ModelParams, runs int) ([]model.TestMetrics, error) {
+	return RunMicroTestsWithSettings(ctx, dp, cores, p, runs, defaultWarmupSeconds, defaultMeasureSeconds)
+}
+
+// RunMicroTestsWithSettings выполняет runs с явными warmup/measure секундами.
+func RunMicroTestsWithSettings(ctx context.Context, dp transformer.DownscaleParams,
+	cores int64, p config.ModelParams, runs, warmupSeconds, measureSeconds int) ([]model.TestMetrics, error) {
 	runner := DockerRunner{Collector: telemetry.NewCgroupCollector()}
 	results, err := runner.RunMany(ctx, Config{
 		Image:           defaultPostgresImage,
@@ -40,8 +45,8 @@ func RunMicroTestsWithParams(ctx context.Context, dp transformer.DownscaleParams
 		Scale:           10,
 		Clients:         dp.MicroConnections,
 		Threads:         4,
-		DurationSeconds: defaultMeasureSeconds,
-		WarmupSeconds:   defaultWarmupSeconds,
+		DurationSeconds: measureSeconds,
+		WarmupSeconds:   warmupSeconds,
 		Rate:            int(dp.MicroQPS), // per-shard target QPS; не весь кластер
 		P95TailFactor:   p.P95TailFactor,
 		Limits: telemetry.Limits{

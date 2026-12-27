@@ -14,6 +14,8 @@ import (
 	"os"
 
 	"gopkg.in/yaml.v3"
+
+	"github.com/mgfallen/init-capacity-planner/internal/schema"
 )
 
 // Версия и вид входного контракта. Версия обязательна: она позволяет
@@ -39,6 +41,7 @@ type RawSpec struct {
 	MVCCAndConcurrency        MVCCAndConcurrency        `yaml:"mvcc_and_concurrency"`
 	Sharding                  ShardingConfig            `yaml:"sharding"`
 	Planning                  PlanningConfig            `yaml:"planning"`
+	Schema                    *schema.Profile           `yaml:"schema,omitempty"`
 
 	// ModelParams — переопределения коэффициентов гибридной модели.
 	// Незаданные (нулевые) поля берут значения из DefaultModelParams, поэтому
