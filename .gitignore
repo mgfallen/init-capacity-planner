@@ -22,3 +22,6 @@ __pycache__/
 .claude/
 tmp_remove_me/
 *.zip
+
+# Онлайн-датасет, который сервис пишет во время работы
+ml_service/online_dataset.jsonl

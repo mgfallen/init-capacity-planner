@@ -25,9 +25,8 @@ if _version_not_supported:
     )
 
 
-class CapacityAgentStub(object):
-    """CapacityAgent — сервис корректировки базового вектора ресурсов.
-    """
+class CapacityPolicyStub(object):
+    """Missing associated documentation comment in .proto file."""
 
     def __init__(self, channel):
         """Constructor.
@@ -35,47 +34,80 @@ class CapacityAgentStub(object):
         Args:
             channel: A grpc.Channel.
         """
-        self.Adjust = channel.unary_unary(
-                '/capacity.CapacityAgent/Adjust',
-                request_serializer=agent__pb2.AdjustRequest.SerializeToString,
-                response_deserializer=agent__pb2.AdjustResponse.FromString,
+        self.Info = channel.unary_unary(
+                '/capacity.CapacityPolicy/Info',
+                request_serializer=agent__pb2.PolicyInfoRequest.SerializeToString,
+                response_deserializer=agent__pb2.PolicyInfo.FromString,
+                _registered_method=True)
+        self.Decide = channel.unary_unary(
+                '/capacity.CapacityPolicy/Decide',
+                request_serializer=agent__pb2.PolicyRequest.SerializeToString,
+                response_deserializer=agent__pb2.PolicyResponse.FromString,
+                _registered_method=True)
+        self.Observe = channel.unary_unary(
+                '/capacity.CapacityPolicy/Observe',
+                request_serializer=agent__pb2.Observation.SerializeToString,
+                response_deserializer=agent__pb2.ObserveResponse.FromString,
                 _registered_method=True)
 
 
-class CapacityAgentServicer(object):
-    """CapacityAgent — сервис корректировки базового вектора ресурсов.
-    """
+class CapacityPolicyServicer(object):
+    """Missing associated documentation comment in .proto file."""
 
-    def Adjust(self, request, context):
-        """Adjust принимает базовый вектор, результаты микро-теста и целевую
-        задержку SLA, возвращает скорректированный финальный вектор.
+    def Info(self, request, context):
+        """Info возвращает метаданные модели и её готовность.
+        """
+        context.set_code(grpc.StatusCode.UNIMPLEMENTED)
+        context.set_details('Method not implemented!')
+        raise NotImplementedError('Method not implemented!')
+
+    def Decide(self, request, context):
+        """Decide выбирает ratio для состояния Initial Capacity Planning.
+        """
+        context.set_code(grpc.StatusCode.UNIMPLEMENTED)
+        context.set_details('Method not implemented!')
+        raise NotImplementedError('Method not implemented!')
+
+    def Observe(self, request, context):
+        """Observe добавляет онлайн-переход в буфер обучения.
+        На нулевой итерации датасета нет, поэтому наблюдения появляются из
+        реальных запусков, а не из заранее подготовленного файла.
         """
         context.set_code(grpc.StatusCode.UNIMPLEMENTED)
         context.set_details('Method not implemented!')
         raise NotImplementedError('Method not implemented!')
 
 
-def add_CapacityAgentServicer_to_server(servicer, server):
+def add_CapacityPolicyServicer_to_server(servicer, server):
     rpc_method_handlers = {
-            'Adjust': grpc.unary_unary_rpc_method_handler(
-                    servicer.Adjust,
-                    request_deserializer=agent__pb2.AdjustRequest.FromString,
-                    response_serializer=agent__pb2.AdjustResponse.SerializeToString,
+            'Info': grpc.unary_unary_rpc_method_handler(
+                    servicer.Info,
+                    request_deserializer=agent__pb2.PolicyInfoRequest.FromString,
+                    response_serializer=agent__pb2.PolicyInfo.SerializeToString,
+            ),
+            'Decide': grpc.unary_unary_rpc_method_handler(
+                    servicer.Decide,
+                    request_deserializer=agent__pb2.PolicyRequest.FromString,
+                    response_serializer=agent__pb2.PolicyResponse.SerializeToString,
+            ),
+            'Observe': grpc.unary_unary_rpc_method_handler(
+                    servicer.Observe,
+                    request_deserializer=agent__pb2.Observation.FromString,
+                    response_serializer=agent__pb2.ObserveResponse.SerializeToString,
             ),
     }
     generic_handler = grpc.method_handlers_generic_handler(
-            'capacity.CapacityAgent', rpc_method_handlers)
+            'capacity.CapacityPolicy', rpc_method_handlers)
     server.add_generic_rpc_handlers((generic_handler,))
-    server.add_registered_method_handlers('capacity.CapacityAgent', rpc_method_handlers)
+    server.add_registered_method_handlers('capacity.CapacityPolicy', rpc_method_handlers)
 
 
  # This class is part of an EXPERIMENTAL API.
-class CapacityAgent(object):
-    """CapacityAgent — сервис корректировки базового вектора ресурсов.
-    """
+class CapacityPolicy(object):
+    """Missing associated documentation comment in .proto file."""
 
     @staticmethod
-    def Adjust(request,
+    def Info(request,
             target,
             options=(),
             channel_credentials=None,
@@ -88,9 +120,63 @@ class CapacityAgent(object):
         return grpc.experimental.unary_unary(
             request,
             target,
-            '/capacity.CapacityAgent/Adjust',
-            agent__pb2.AdjustRequest.SerializeToString,
-            agent__pb2.AdjustResponse.FromString,
+            '/capacity.CapacityPolicy/Info',
+            agent__pb2.PolicyInfoRequest.SerializeToString,
+            agent__pb2.PolicyInfo.FromString,
+            options,
+            channel_credentials,
+            insecure,
+            call_credentials,
+            compression,
+            wait_for_ready,
+            timeout,
+            metadata,
+            _registered_method=True)
+
+    @staticmethod
+    def Decide(request,
+            target,
+            options=(),
+            channel_credentials=None,
+            call_credentials=None,
+            insecure=False,
+            compression=None,
+            wait_for_ready=None,
+            timeout=None,
+            metadata=None):
+        return grpc.experimental.unary_unary(
+            request,
+            target,
+            '/capacity.CapacityPolicy/Decide',
+            agent__pb2.PolicyRequest.SerializeToString,
+            agent__pb2.PolicyResponse.FromString,
+            options,
+            channel_credentials,
+            insecure,
+            call_credentials,
+            compression,
+            wait_for_ready,
+            timeout,
+            metadata,
+            _registered_method=True)
+
+    @staticmethod
+    def Observe(request,
+            target,
+            options=(),
+            channel_credentials=None,
+            call_credentials=None,
+            insecure=False,
+            compression=None,
+            wait_for_ready=None,
+            timeout=None,
+            metadata=None):
+        return grpc.experimental.unary_unary(
+            request,
+            target,
+            '/capacity.CapacityPolicy/Observe',
+            agent__pb2.Observation.SerializeToString,
+            agent__pb2.ObserveResponse.FromString,
             options,
             channel_credentials,
             insecure,

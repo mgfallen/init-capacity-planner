@@ -1,19 +1,21 @@
-// gRPC-контракт между Go-оркестратором (стенд емкости) и Python-микросервисом
-// (RL-агент CQL). Блок 7: ML/RL Adapter & Policy Update.
+// gRPC-контракт: Go оркестрирует расчёт, Python выбирает ratio.
 syntax = "proto3";
 
 package capacity;
 
 option go_package = "github.com/mgfallen/init-capacity-planner/api/gen;capacity";
 
-// CapacityAgent — сервис корректировки базового вектора ресурсов.
-service CapacityAgent {
-  // Adjust принимает базовый вектор, результаты микро-теста и целевую
-  // задержку SLA, возвращает скорректированный финальный вектор.
-  rpc Adjust(AdjustRequest) returns (AdjustResponse) {}
+service CapacityPolicy {
+  // Info возвращает метаданные модели и её готовность.
+  rpc Info(PolicyInfoRequest) returns (PolicyInfo);
+
+  // Decide выбирает ratio для состояния Initial Capacity Planning.
+  rpc Decide(PolicyRequest) returns (PolicyResponse);
+
+  // Observe добавляет переход (s, a, r, s', done) в буфер онлайн-обучения.
+  rpc Observe(Observation) returns (ObserveResponse);
 }
 
-// ResourceVector — аппаратный профиль PostgreSQL-инстанса.
 message ResourceVector {
   int64 vcpu = 1;
   int64 ram_mb = 2;
@@ -23,8 +25,6 @@ message ResourceVector {
   double wal_rate_mbs = 6;
 }
 
-// TestMetrics — результаты эфемерного микро-теста (Блок 5), вход функции
-// награды RL-агента.
 message TestMetrics {
   double p95_latency_ms = 1;
   double cpu_util_percent = 2;
@@ -36,19 +36,62 @@ message TestMetrics {
   double errors_pct = 8;
 }
 
-// AdjustRequest — состояние среды для RL-агента.
-message AdjustRequest {
-  ResourceVector base = 1;
-  TestMetrics metrics = 2;
-  double target_p95_latency_ms = 3;
-  double upscaled_p95_latency_ms = 4;
+// PolicyState — признаки состояния; state_schema фиксирует версию.
+message PolicyState {
+  double slack = 1;
+  double headroom = 2;
+  double growth_idx = 3;
+  double cpu_util = 4;
 }
 
-// AdjustResponse — финальный верифицированный вектор ресурсов (Блок 8).
-message AdjustResponse {
-  ResourceVector final = 1;
+message PolicyInfoRequest {
+  string policy_name = 1;
+}
+
+message PolicyInfo {
+  string name = 1;
+  string version = 2;
+  string state_schema = 3;
+  repeated double action_ratios = 4;
+  // Номинальный запас модели; Go применяет ratio к recommended - base.
+  double headroom_fraction = 5;
+  bool ready = 6;
+  int64 samples = 7;
+  string description = 8;
+  map<string, string> metadata = 9;
+}
+
+message PolicyRequest {
+  string policy_name = 1;
+  string model_version = 2;
+  ResourceVector base = 3;
+  TestMetrics metrics = 4;
+  double target_p95_latency_ms = 5;
+  double upscaled_p95_latency_ms = 6;
+  PolicyState state = 7;
+}
+
+message PolicyResponse {
+  double ratio = 1;
   double reward = 2;
-  repeated string applied_safety_overrides = 3;
-  string policy_note = 4;
-  bool valid = 5;
+  string policy_name = 3;
+  string model_version = 4;
+  repeated string diagnostics = 5;
+  bool valid = 6;
+}
+
+// Observation — один переход (s, a, r, s', done) для онлайн-обучения.
+message Observation {
+  PolicyState state = 1;
+  int32 action = 2;
+  double reward = 3;
+  PolicyState next_state = 4;
+  bool done = 5;
+  int32 month = 6;
+  string policy_name = 7;
+  string profile = 8;
+}
+
+message ObserveResponse {
+  int64 samples = 1;
 }

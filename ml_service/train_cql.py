@@ -1,18 +1,4 @@
-"""
-Обучение настоящего CQL на офлайн-датасете и логирование вектора предсказания.
-
-Офлайн-датасет (s, a, r) формируется из сценариев Initial Capacity Planning:
-состояние = (запас по SLA slack_ratio, «цена отказа» w_sla, базовый P95);
-действие  = доля доверительного запаса (headroom) поверх аналитической базы,
-            которую оставляем при финальном векторе;
-награда   = соответствует ComputeReward: поощряем сжатие избыточности, но
-            штрафуем за рост вероятности недорезервирования (SLA).
-
-Важно: в песочнице нет доступа к Docker-демону, поэтому прогоны эфемерного
-микро-теста заменены детерминированной модельной генерацией переходов (именно
-эту генерацию в прод-контуре заменили бы живые микропробы). Сам CQL-объектив,
-сеть и процедура обучения — настоящие (см. cql.py).
-"""
+"""Обучение CQL на переходах и сохранение весов модели."""
 
 from __future__ import annotations
 
@@ -21,6 +7,7 @@ import json
 import math
 import os
 import sys
+import time
 
 import numpy as np
 
@@ -28,39 +15,36 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from cql import CQLAgent  # noqa: E402
 
 
-# --------------------------------------------------------------------------- #
 # Модельная среда (заменитель живых микропроб)
-# --------------------------------------------------------------------------- #
 BASE_F = 404.0   # кластерная база, vCPU (пример: examples/capacity-spec.yaml)
 REC_F = 471.0    # верх 90% ДИ (без сжатия)
 MARGIN = REC_F - BASE_F
 
 
-def p95_ms(final, base95=80.0, expo=1.6):
-    return base95 * (REC_F / final) ** expo
+def p95_ms(final, base95=80.0, expo=1.6, base=BASE_F, rec=REC_F):
+    return base95 * (rec / final) ** expo
 
 
-def breach_prob(final, z_up=1.0):
-    # P(истинная потребность > final), D ~ N(BASE_F, std), верх ДИ на z_up*std
-    std = MARGIN / z_up
-    x = (final - BASE_F) / (std * math.sqrt(2.0))
+def breach_prob(final, z_up=1.0, base=BASE_F, rec=REC_F):
+    # P(истинная потребность > final), D ~ N(base, std), верх ДИ на z_up*std.
+    std = (rec - base) / z_up
+    x = (final - base) / (std * math.sqrt(2.0))
     return 0.5 * (1.0 - math.erf(x))
 
 
-def compute_reward(final, target, w_sla, base95):
-    p95 = p95_ms(final, base95)
-    sla_pen = w_sla * breach_prob(final)         # риск недорезервирования
+def compute_reward(final, target, w_sla, base95, base=BASE_F, rec=REC_F):
+    p95 = p95_ms(final, base95, base=base, rec=rec)
+    sla_pen = w_sla * breach_prob(final, base=base, rec=rec)  # риск недорезервирования
     if p95 > target:                              # детерминированное нарушение SLA
         sla_pen += 15.0
-    excess = (final / BASE_F - 1.0) * 100.0
+    excess = (final / base - 1.0) * 100.0
     return 10.0 - 0.5 * excess - sla_pen
 
 
 RATIOS = np.array([1.00, 0.85, 0.70, 0.55])
 ACTION_CNT = len(RATIOS)
 
-# Единое 4-признаковое состояние: [slack, headroom, growth_idx, cpu_util].
-# headroom/growth фиксируем начальной точкой горизонта, cpu — типичной утилизацией.
+# Состояние: [slack, headroom, growth_idx, cpu_util].
 HEADROOM_FRACTION = 1.645 * 0.10        # recommended/base − 1 (cv=0.10, cl=0.90)
 STATE_HEADROOM = HEADROOM_FRACTION
 STATE_GROWTH = 1.0
@@ -68,55 +52,76 @@ STATE_CPU = 0.6
 STATE_DIM = 4
 
 
-# --------------------------------------------------------------------------- #
 # Загрузка реальных переходов из Go-оркестратора (multi-step среды)
-# --------------------------------------------------------------------------- #
 def load_transitions(path="ml_service/offline_dataset.json"):
-    """Читает (s,a,r,s',done) из offline_dataset.json (формат internal/rl).
-
-    Состояние среды — масштаб-инвариантные признаки
-    [slack, headroom, growth_idx, cpu_util]; награда — SLA-штраф минус
-    штраф за перевыделение (см. internal/env).
-    """
+    """Загружает переходы из JSON или JSONL."""
     if not os.path.exists(path):
         return None, "нет файла %s" % path
-    with open(path, "r") as f:
-        data = json.load(f)
-    trans = data.get("transitions", [])
+    trans = []
+    with open(path, "r", encoding="utf-8") as f:
+        if path.endswith(".jsonl"):
+            for line in f:
+                line = line.strip()
+                if line:
+                    trans.append(json.loads(line))
+        else:
+            data = json.load(f)
+            trans = data.get("transitions", [])
     if not trans:
         return None, "файл %s пуст" % path
     S, A, R, Sn, D, M = [], [], [], [], [], []
     for t in trans:
-        S.append([t["state"]["slack"], t["state"]["headroom"],
-                  t["state"]["growth_idx"], t["state"]["cpu_util"]])
+        S.append(_features(t.get("state")))
         A.append(t["action"])
         R.append(t["reward"])
-        Sn.append([t["next"]["slack"], t["next"]["headroom"],
-                   t["next"]["growth_idx"], t["next"]["cpu_util"]])
-        D.append(1.0 if t["done"] else 0.0)
+        Sn.append(_features(t.get("next_state") or t.get("next") or t.get("state")))
+        D.append(1.0 if t.get("done") else 0.0)
         M.append(t.get("month", 0))  # месяц внутри эпизода (1-based), 0 — неизвестен
     return (np.array(S, dtype=float), np.array(A, dtype=int),
             np.array(R, dtype=float), np.array(Sn, dtype=float),
             np.array(D, dtype=float), np.array(M, dtype=int)), f"{len(trans)} переходов"
 
 
-def train_offline(S, A, R, Sn, done, epochs=1500, batch=256, seed=0):
-    """CQL на реальных переходах: TD-таргет честно учитывает done (bootstrap)."""
+def _features(value):
+    """Принимает state как список (JSONL сервиса) или как dict (Go-датасет)."""
+    if isinstance(value, dict):
+        return [value["slack"], value["headroom"], value["growth_idx"], value["cpu_util"]]
+    return list(value)
+
+
+def train_offline(S, A, R, Sn, done, epochs=1500, batch=256, seed=0,
+                  val_fraction=0.15, test_fraction=0.15):
+    """Обучает CQL с train/val/test-разделением."""
+    n = S.shape[0]
+    rng = np.random.default_rng(seed)
+    order = rng.permutation(n)
+    n_test = int(n * test_fraction)
+    n_val = int(n * val_fraction)
+    test_idx = order[:n_test]
+    val_idx = order[n_test:n_test + n_val]
+    train_idx = order[n_test + n_val:]
+    if len(train_idx) == 0:
+        train_idx = order
+
     agent = CQLAgent(state_dim=S.shape[1], n_actions=ACTION_CNT, alpha=0.2,
                      gamma=0.99, lr=1e-3, seed=seed)
-    n = S.shape[0]
-    rng = np.random.default_rng(seed + 1)
+    train_rng = np.random.default_rng(seed + 1)
     for ep in range(epochs):
-        idx = rng.choice(n, min(batch, n))
+        idx = train_rng.choice(train_idx, min(batch, len(train_idx)))
         _, td_, reg_ = agent.train_step(S[idx], A[idx], R[idx], Sn[idx], done[idx])
         if ep % 300 == 299:
             print(f"  epoch {ep + 1}: td={td_:.4f} reg={reg_:.4f}")
+
+    print(f"  split: train={len(train_idx)} val={len(val_idx)} test={len(test_idx)}")
+    if len(val_idx):
+        print(f"  val agreement: {validate_offline(agent, S[val_idx], A[val_idx], R[val_idx]) * 100:.1f}%")
+    if len(test_idx):
+        print(f"  test agreement: {validate_offline(agent, S[test_idx], A[test_idx], R[test_idx]) * 100:.1f}%")
     return agent
 
 
 def predict_and_log_real(agent):
-    """Применение политики (обученной на реальных переходах) к состоянию примера
-    и логирование вектора решения. final = base·(1 + ratio·hf), hf = 1.645·0.10."""
+    """Печатает пример решения CQL."""
     target, base95 = 100.0, 80.0
     hf = 1.645 * 0.10
     slack = (target - base95) / target
@@ -161,22 +166,29 @@ def validate_offline(agent, S, A, R):
     return match / len(uq)
 
 
-def save_weights(agent, path):
-    """Сохраняет параметры онлайн-сети CQL в npz (для gRPC-сервера server_cql)."""
+def save_weights(agent, path, metadata=None):
+    """Сохраняет параметры онлайн-сети CQL и метаданные модели в npz."""
     d = {}
     for i, (w, b) in enumerate(agent.online):
         d[f"w{i}"] = w
         d[f"b{i}"] = b
+    meta = {
+        "state_schema": "v1",
+        "state_dim": STATE_DIM,
+        "action_ratios": RATIOS.tolist(),
+        "headroom_fraction": HEADROOM_FRACTION,
+        "algorithm": "conservative-q-learning",
+        "created_at": time.time(),
+    }
+    if metadata:
+        meta.update(metadata)
+    d["meta"] = np.array(json.dumps(meta, ensure_ascii=False))
     np.savez(path, **d)
     print(f"веса CQL сохранены: {path} (слоёв={len(agent.online)})")
 
 
 def monthly_policy(agent, S, M):
-    """Политика по месяцам: argmax Q по среднему состоянию каждого месяца.
-
-    Состояние месяца = усреднение признаков по переходам этого месяца (в первую
-    очередь growth_idx и cpu_util показывают, как нагрузка выросла к месяцу m).
-    """
+    """Строит политику по месяцам."""
     rows = []
     for m in np.unique(M):
         s_mean = S[M == m].mean(axis=0)
@@ -193,27 +205,28 @@ def monthly_policy(agent, S, M):
     return rows
 
 
-def build_dataset(n_scen_per_cell=16, seed=0):
+def build_dataset(n_scen_per_cell=16, seed=0, base=BASE_F, rec=REC_F,
+                  headroom=STATE_HEADROOM, cpu=STATE_CPU):
+    """Строит синтетический датасет для cold-start."""
     rng = np.random.default_rng(seed)
     S, A, R = [], [], []
+    margin = rec - base
     w_range = [4.0, 10.0, 18.0, 28.0, 40.0]
     for w_sla in w_range:
         for base95 in np.linspace(75, 95, 5):
             for target in np.linspace(base95 + 5, base95 + 55, 7):
                 for _ in range(n_scen_per_cell):
                     slack = (target - base95) / target
-                    # state (4 признака, формат реальной среды из internal/env)
-                    s = np.array([slack, STATE_HEADROOM, STATE_GROWTH, STATE_CPU])
+                    s = np.array([slack, headroom, STATE_GROWTH, cpu])
                     for a_idx in range(len(RATIOS)):
-                        final = BASE_F + RATIOS[a_idx] * MARGIN
-                        r = compute_reward(final, target, w_sla, base95)
+                        final = base + RATIOS[a_idx] * margin
+                        r = compute_reward(final, target, w_sla, base95,
+                                           base=base, rec=rec)
                         S.append(s); A.append(a_idx); R.append(r)
     return np.array(S), np.array(A), np.array(R)
 
 
-# --------------------------------------------------------------------------- #
 # Обучение
-# --------------------------------------------------------------------------- #
 def train(S, A, R, epochs=1500, batch=256, seed=0):
     agent = CQLAgent(state_dim=STATE_DIM, n_actions=len(RATIOS), alpha=0.2,
                      gamma=0.99, lr=1e-3, seed=seed)
@@ -227,9 +240,7 @@ def train(S, A, R, epochs=1500, batch=256, seed=0):
     return agent
 
 
-# --------------------------------------------------------------------------- #
 # Предсказание для примера и логирование
-# --------------------------------------------------------------------------- #
 def predict_and_log(agent):
     # Состояние примера: target=100, base95=80 (upscaled), цена отказа по умолчанию.
     target, base95, w_sla = 100.0, 80.0, 18.0
@@ -272,10 +283,25 @@ def main():
     parser = argparse.ArgumentParser(description="CQL: обучение на офлайн-датасете")
     parser.add_argument("--weights", default="ml_service/cql_weights.npz",
                         help="куда сохранять веса онлайн-сети ('' — не сохранять)")
+    parser.add_argument("--online", default="ml_service/online_dataset.jsonl",
+                        help="JSONL с переходами, накопленными gRPC-сервисом")
     args = parser.parse_args()
     weights_path = args.weights if args.weights else None
 
     offline, info = load_transitions()
+    online, online_info = load_transitions(args.online)
+    if offline is not None and online is not None:
+        S = np.concatenate([offline[0], online[0]])
+        A = np.concatenate([offline[1], online[1]])
+        R = np.concatenate([offline[2], online[2]])
+        Sn = np.concatenate([offline[3], online[3]])
+        D = np.concatenate([offline[4], online[4]])
+        M = np.concatenate([offline[5], online[5]])
+        offline = (S, A, R, Sn, D, M)
+        info = f"{info} + online {online_info}"
+    elif online is not None:
+        offline = online
+        info = f"online {online_info}"
     if offline is not None:
         S, A, R, Sn, D, M = offline
         print(f"[offline] датасет реальных переходов: {info}, "

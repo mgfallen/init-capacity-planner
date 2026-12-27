@@ -1,12 +1,11 @@
-// Package agent_client реализует Блок 7 (ML/RL Adapter & Policy Update) —
-// gRPC-клиент к Python-микросервису CQL. Содержит интерфейс Adjuster,
-// реальный gRPC-клиент, детерминированный fallback (LocalPolicy) и правила
-// Safety Override, запрещающие сжимать ресурсы ниже базовой нижней границы.
+// Package agent_client реализует порт внешней policy-политики.
 package agent_client
 
 import (
 	"context"
 	"fmt"
+	"math"
+	"sync"
 	"time"
 
 	"google.golang.org/grpc"
@@ -16,110 +15,234 @@ import (
 	"github.com/mgfallen/init-capacity-planner/internal/model"
 )
 
-// Adjuster — контракт Блока 7: корректировка базового вектора на основе
-// метрик микро-теста и целевой задержки SLA.
-type Adjuster interface {
-	// Adjust возвращает финальный верифицированный вектор ресурсов (Блок 8).
-	Adjust(ctx context.Context, base model.ResourceVector, metrics model.TestMetrics,
-		targetP95, upscaledP95 float64) (model.FinalCapacityPlan, error)
-	// Close освобождает ресурсы клиента.
+// State — признаки состояния; схема v1 общая с ml_service.
+type State struct {
+	Slack     float64
+	Headroom  float64
+	GrowthIdx float64
+	CPUUtil   float64
+}
+
+func clamp01(v float64) float64 {
+	if v < 0 {
+		return 0
+	}
+	if v > 1 {
+		return 1
+	}
+	return v
+}
+
+// Info — метаданные выбранной модели.
+type Info struct {
+	Name             string
+	Version          string
+	StateSchema      string
+	ActionRatios     []float64
+	HeadroomFraction float64
+	Ready            bool
+	Samples          int64
+	Description      string
+	Metadata         map[string]string
+}
+
+// Decision — решение политики. Go сам превращает ratio в ресурсный вектор.
+type Decision struct {
+	Ratio        float64
+	Reward       float64
+	PolicyName   string
+	ModelVersion string
+	Diagnostics  []string
+	Valid        bool
+}
+
+// Policy — контракт policy-сервиса.
+type Policy interface {
+	Info(ctx context.Context) (Info, error)
+	Decide(ctx context.Context, state State, base model.ResourceVector,
+		metrics model.TestMetrics, targetP95, upscaledP95 float64) (Decision, error)
+	Observe(ctx context.Context, observation Observation) (int64, error)
 	Close() error
 }
 
-// dialTimeout — максимальное время установления соединения с ml_service.
-const dialTimeout = 5 * time.Second
-
-// GRPCClient — клиент к Python-микросервису CQL по gRPC.
-type GRPCClient struct {
-	conn *grpc.ClientConn
-	stub capacitypb.CapacityAgentClient
+// Observation — переход для онлайн-обучения.
+type Observation struct {
+	State     State
+	Action    int32
+	Reward    float64
+	NextState State
+	Done      bool
+	Month     int32
+	Policy    string
+	Profile   string
 }
 
-// NewGRPC создаёт подключение к указанному адресу ml_service.
-func NewGRPC(addr string) (*GRPCClient, error) {
-	ctx, cancel := context.WithTimeout(context.Background(), dialTimeout)
+// LocalPolicy — детерминированный fallback без внешнего сервиса.
+type LocalPolicy struct{}
+
+func (LocalPolicy) Info(context.Context) (Info, error) {
+	return Info{
+		Name:         "local",
+		Version:      "base-vector-pass-through",
+		StateSchema:  "v1",
+		ActionRatios: []float64{0, 0.55, 0.70, 0.85, 1.00},
+		Ready:        true,
+		Description:  "base-vector pass-through; no external model",
+	}, nil
+}
+
+func (LocalPolicy) Decide(_ context.Context, _ State, base model.ResourceVector,
+	metrics model.TestMetrics, targetP95, _ float64) (Decision, error) {
+	return Decision{
+		Ratio:        0,
+		Reward:       ComputeReward(base, base, metrics, targetP95),
+		PolicyName:   "local",
+		ModelVersion: "base-vector-pass-through",
+		Diagnostics:  []string{"external policy disabled"},
+		Valid:        true,
+	}, nil
+}
+
+func (LocalPolicy) Observe(context.Context, Observation) (int64, error) { return 0, nil }
+func (LocalPolicy) Close() error                                        { return nil }
+
+// GRPCClient — клиент CapacityPolicy; policyName выбирает модель.
+type GRPCClient struct {
+	conn       *grpc.ClientConn
+	stub       capacitypb.CapacityPolicyClient
+	policyName string
+}
+
+// NewGRPCNamed создаёт соединение с выбранной моделью.
+func NewGRPCNamed(addr, policyName string) (*GRPCClient, error) {
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 	conn, err := grpc.DialContext(ctx, addr,
 		grpc.WithTransportCredentials(insecure.NewCredentials()),
 		grpc.WithBlock(),
 	)
 	if err != nil {
-		return nil, fmt.Errorf("dial ml_service %q: %w", addr, err)
+		return nil, fmt.Errorf("dial policy service %q: %w", addr, err)
 	}
-	return &GRPCClient{conn: conn, stub: capacitypb.NewCapacityAgentClient(conn)}, nil
+	return &GRPCClient{
+		conn: conn, stub: capacitypb.NewCapacityPolicyClient(conn),
+		policyName: policyName,
+	}, nil
 }
 
-// Adjust вызывает RPC CapacityAgent.Adjust и дополнительно применяет
-// Safety Overrides локально (защита в глубину на случай дефекта агента).
-func (c *GRPCClient) Adjust(ctx context.Context, base model.ResourceVector,
-	metrics model.TestMetrics, targetP95, upscaledP95 float64) (model.FinalCapacityPlan, error) {
+var (
+	remoteMu sync.Mutex
+	remotes  = map[string]*GRPCClient{}
+)
 
-	resp, err := c.stub.Adjust(ctx, &capacitypb.AdjustRequest{
-		Base:                toProtoVector(base),
-		Metrics:             toProtoMetrics(metrics),
-		TargetP95LatencyMs:  targetP95,
+// SharedNamed возвращает переиспользуемый клиент по адресу и имени модели.
+func SharedNamed(addr, policyName string) (Policy, error) {
+	key := addr + "\x00" + policyName
+	remoteMu.Lock()
+	defer remoteMu.Unlock()
+	if c, ok := remotes[key]; ok {
+		return c, nil
+	}
+	c, err := NewGRPCNamed(addr, policyName)
+	if err != nil {
+		return nil, err
+	}
+	remotes[key] = c
+	return c, nil
+}
+
+func (c *GRPCClient) Info(ctx context.Context) (Info, error) {
+	resp, err := c.stub.Info(ctx, &capacitypb.PolicyInfoRequest{PolicyName: c.policyName})
+	if err != nil {
+		return Info{}, fmt.Errorf("policy Info: %w", err)
+	}
+	return Info{
+		Name:             resp.GetName(),
+		Version:          resp.GetVersion(),
+		StateSchema:      resp.GetStateSchema(),
+		ActionRatios:     append([]float64(nil), resp.GetActionRatios()...),
+		HeadroomFraction: resp.GetHeadroomFraction(),
+		Ready:            resp.GetReady(),
+		Samples:          resp.GetSamples(),
+		Description:      resp.GetDescription(),
+		Metadata:         cloneMap(resp.GetMetadata()),
+	}, nil
+}
+
+func (c *GRPCClient) Decide(ctx context.Context, state State, base model.ResourceVector,
+	metrics model.TestMetrics, targetP95, upscaledP95 float64) (Decision, error) {
+	resp, err := c.stub.Decide(ctx, &capacitypb.PolicyRequest{
+		PolicyName:           c.policyName,
+		Base:                 toProtoVector(base),
+		Metrics:              toProtoMetrics(metrics),
+		TargetP95LatencyMs:   targetP95,
 		UpscaledP95LatencyMs: upscaledP95,
+		State:                toProtoState(state),
 	})
 	if err != nil {
-		return model.FinalCapacityPlan{}, fmt.Errorf("CapacityAgent.Adjust: %w", err)
+		return Decision{}, fmt.Errorf("policy Decide: %w", err)
 	}
-
-	final := fromProtoVector(resp.GetFinal())
-	overrides, floored := applySafety(base, final)
-	_ = overrides
-	final = floored
-
-	return model.FinalCapacityPlan{
-		Vector:                floored,
-		Reward:                resp.GetReward(),
-		AppliedSafetyOverrides: overrides,
-		PolicyNote:            resp.GetPolicyNote(),
-		Valid:                 resp.GetValid(),
+	ratio := resp.GetRatio()
+	if math.IsNaN(ratio) || ratio < 0 || ratio > 1 {
+		return Decision{}, fmt.Errorf("policy returned invalid ratio %v", ratio)
+	}
+	return Decision{
+		Ratio:        ratio,
+		Reward:       resp.GetReward(),
+		PolicyName:   resp.GetPolicyName(),
+		ModelVersion: resp.GetModelVersion(),
+		Diagnostics:  append([]string(nil), resp.GetDiagnostics()...),
+		Valid:        resp.GetValid(),
 	}, nil
 }
 
-// Close закрывает соединение.
+func (c *GRPCClient) Observe(ctx context.Context, o Observation) (int64, error) {
+	name := o.Policy
+	if name == "" {
+		name = c.policyName
+	}
+	resp, err := c.stub.Observe(ctx, &capacitypb.Observation{
+		State:      toProtoState(o.State),
+		Action:     o.Action,
+		Reward:     o.Reward,
+		NextState:  toProtoState(o.NextState),
+		Done:       o.Done,
+		Month:      o.Month,
+		PolicyName: name,
+		Profile:    o.Profile,
+	})
+	if err != nil {
+		return 0, fmt.Errorf("policy Observe: %w", err)
+	}
+	return resp.GetSamples(), nil
+}
+
 func (c *GRPCClient) Close() error { return c.conn.Close() }
 
-// LocalPolicy — детерминированный fallback-агент. Используется, когда
-// ml_service недоступен: возвращает базовый вектор (без бы помощи RL),
-// применяя Safety Overrides и простую награду. Обеспечивает деградацию
-// конвейера без отказа.
-type LocalPolicy struct{}
-
-// Adjust реализует политику «консервативного нуля»: не меняет базовый вектор,
-// фиксирует факт работы без ML-агента.
-func (LocalPolicy) Adjust(_ context.Context, base model.ResourceVector,
-	metrics model.TestMetrics, targetP95, _ float64) (model.FinalCapacityPlan, error) {
-	overrides := applySafetyOverridesOnly(base, base)
-	return model.FinalCapacityPlan{
-		Vector:                 base,
-		Reward:                 ComputeReward(base, base, metrics, targetP95),
-		AppliedSafetyOverrides: overrides,
-		PolicyNote:             "local-policy: ml_service unavailable, using analytical base vector",
-		Valid:                  true,
-	}, nil
+func cloneMap(in map[string]string) map[string]string {
+	if in == nil {
+		return nil
+	}
+	out := make(map[string]string, len(in))
+	for k, v := range in {
+		out[k] = v
+	}
+	return out
 }
 
-// Close реализует интерфейс Adjuster.
-func (LocalPolicy) Close() error { return nil }
+func toProtoState(s State) *capacitypb.PolicyState {
+	return &capacitypb.PolicyState{
+		Slack:     clamp01(s.Slack),
+		Headroom:  clamp01(s.Headroom),
+		GrowthIdx: clamp01(s.GrowthIdx),
+		CpuUtil:   clamp01(s.CPUUtil),
+	}
+}
 
-// toProtoVector / fromProtoVector — преобразование доменного и proto-векторов.
 func toProtoVector(v model.ResourceVector) *capacitypb.ResourceVector {
 	return &capacitypb.ResourceVector{
 		Vcpu: v.VCPU, RamMb: v.RAMMB, DiskGb: v.DiskGB, DiskIops: v.DiskIOPS,
 		DiskThroughputMbps: v.DiskThroughputMBs, WalRateMbs: v.WALRateMBs,
-	}
-}
-
-func fromProtoVector(v *capacitypb.ResourceVector) model.ResourceVector {
-	if v == nil {
-		return model.ResourceVector{}
-	}
-	return model.ResourceVector{
-		VCPU: v.GetVcpu(), RAMMB: v.GetRamMb(), DiskGB: v.GetDiskGb(),
-		DiskIOPS: v.GetDiskIops(), DiskThroughputMBs: v.GetDiskThroughputMbps(),
-		WALRateMBs: v.GetWalRateMbs(),
 	}
 }
 

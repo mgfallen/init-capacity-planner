@@ -2,9 +2,8 @@ package capacity
 
 import "github.com/mgfallen/init-capacity-planner/internal/model"
 
-// aggregateMicro усредняет реальные сэмплы одного и того же микро-теста.
-// Отдельные сэмплы остаются в отчёте, чтобы клиент видел разброс.
-func aggregateMicro(samples []model.TestMetrics) model.TestMetrics {
+// AggregateMicro усредняет реальные сэмплы микро-теста.
+func AggregateMicro(samples []model.TestMetrics) model.TestMetrics {
 	if len(samples) == 0 {
 		return model.TestMetrics{}
 	}
