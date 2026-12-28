@@ -88,3 +88,43 @@ func sampleRawSpec() RawSpec {
 		},
 	}
 }
+
+func TestParseAndNormalizeSchemaProfile(t *testing.T) {
+	t.Parallel()
+
+	const yamlSpec = `
+apiVersion: capacity.ozon.ru/v1
+kind: CapacitySpec
+workload_characteristics:
+  peak_qps: 100
+schema:
+  tables:
+    orders:
+      rows: 1000
+      row_bytes: 100
+      columns:
+        - name: id
+          type: bigint
+        - name: customer_id
+          type: bigint
+      primary_key: [id]
+      indexes:
+        - name: orders_customer_idx
+          columns: [customer_id]
+          key_bytes: 8
+`
+	rs, err := Parse([]byte(yamlSpec))
+	if err != nil {
+		t.Fatalf("Parse: %v", err)
+	}
+	if rs.Schema == nil || rs.Schema.TableCount() != 1 || rs.Schema.IndexCount() != 2 {
+		t.Fatalf("schema = %+v", rs.Schema)
+	}
+	ps, err := Normalize(rs)
+	if err != nil {
+		t.Fatalf("Normalize: %v", err)
+	}
+	if ps.Schema == nil || ps.TotalDataSizeGB <= 0 {
+		t.Fatalf("normalized schema/data = %+v/%v", ps.Schema, ps.TotalDataSizeGB)
+	}
+}

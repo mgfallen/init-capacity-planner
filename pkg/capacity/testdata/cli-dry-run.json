@@ -2,6 +2,7 @@
   "api_version": "capacity.ozon.ru/v1",
   "kind": "CapacitySpec",
   "input_hash": "7e0c71519d94b01277397df0d706b444c72340146bef990d297191041837638f",
+  "schema_source": "legacy",
   "model_params": {
     "util_target": 0.65,
     "service_amplification": 1.3,

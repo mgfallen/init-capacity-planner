@@ -60,7 +60,9 @@ func (r DockerRunner) RunMany(ctx context.Context, cfg Config, runs int) ([]Resu
 		if err := ctx.Err(); err != nil {
 			return nil, err
 		}
-		flushedBefore := flushPgStats(ctx, pc, cfg)
+		// Форсированный flush — best-effort: pg_stat_database может быть уже
+		// актуален, а сбой pg_stat_force_next_flush не должен скрывать измерение.
+		flushPgStats(ctx, pc, cfg)
 		hitBefore, readBefore, statsBefore := pgDatabaseStats(ctx, pc, cfg)
 		cgStart := collector.Sample(ctx, pc)
 
@@ -86,9 +88,9 @@ func (r DockerRunner) RunMany(ctx context.Context, cfg Config, runs int) ([]Resu
 		metrics.CPUUtilPercent, metrics.RAMUsagePercent =
 			collector.Utilization(ctx, pc, cgStart, cfg.Limits, cfg.DurationSeconds)
 
-		flushedAfter := flushPgStats(ctx, pc, cfg)
+		flushPgStats(ctx, pc, cfg)
 		hitAfter, readAfter, statsAfter := pgDatabaseStats(ctx, pc, cfg)
-		if flushedBefore && flushedAfter && statsBefore && statsAfter {
+		if statsBefore && statsAfter {
 			hit := hitAfter - hitBefore
 			read := readAfter - readBefore
 			if hit+read > 0 {
@@ -127,14 +129,15 @@ func pgbenchLog(ctx context.Context, pc testcontainers.Container) (string, error
 	return out, nil
 }
 
-// flushPgStats принудительно сбрасывает статистику; false при ошибке.
-func flushPgStats(ctx context.Context, pc testcontainers.Container, cfg Config) bool {
+// flushPgStats просит PostgreSQL сбросить накопленную статистику. Ошибка
+// игнорируется: pg_stat_database остаётся доступен, а отсутствие flush не
+// делает измеренный cache hit ratio недоступным.
+func flushPgStats(ctx context.Context, pc testcontainers.Container, cfg Config) {
 	query := fmt.Sprintf(
 		"PGPASSWORD=%s psql -h 127.0.0.1 -U %s -d %s -At -c 'select pg_stat_force_next_flush()' >/dev/null 2>&1",
 		cfg.Password, cfg.Username, cfg.Database,
 	)
-	code, _, err := safeExec(ctx, pc, []string{"sh", "-c", query})
-	return err == nil && code == 0
+	_, _, _ = safeExec(ctx, pc, []string{"sh", "-c", query})
 }
 
 // pgDatabaseStats читает накопительные blks_hit/blks_read по базе теста.
@@ -142,7 +145,7 @@ func pgDatabaseStats(ctx context.Context, pc testcontainers.Container, cfg Confi
 	query := fmt.Sprintf(
 		"PGPASSWORD=%s psql -h 127.0.0.1 -U %s -d %s -At -F ',' "+
 			"-c \"select coalesce(sum(blks_hit),0), coalesce(sum(blks_read),0) "+
-			"from pg_stat_database where datname='%s'\"",
+			"from pg_stat_database where datname='%s'\" 2>/dev/null",
 		cfg.Password, cfg.Username, cfg.Database, cfg.Database,
 	)
 	code, out, err := safeExec(ctx, pc, []string{"sh", "-c", query})

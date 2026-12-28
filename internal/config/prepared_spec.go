@@ -5,14 +5,18 @@ import (
 	"math"
 	"strconv"
 	"strings"
+
+	"github.com/mgfallen/init-capacity-planner/internal/schema"
 )
 
 // PreparedSpec — нормализованные производные метрики (Блок 2). Сырые
 // бизнес-метрики преобразуются в величины, совместимые с формулами теории
 // массового обслуживания и внутренними ограничениями PostgreSQL.
 type PreparedSpec struct {
+	// Schema — декларативная схема таблиц и индексов; nil = legacy-режим.
+	Schema *schema.Profile
 	// PeakQPS — полная пиковая интенсивность транзакций.
-	PeakQPS  float64
+	PeakQPS float64
 	// WriteRatio / ReadRatio — точные доли операций (из "80:20").
 	WriteRatio float64
 	ReadRatio  float64
@@ -104,23 +108,24 @@ func defaultCV(cv float64) float64 {
 // Normalize выполняет математическую подготовку спецификации (Блок 2).
 func Normalize(rs RawSpec) (PreparedSpec, error) {
 	ps := PreparedSpec{
-		WriteRatio:                0.2, // дефолт 80:20
-		ReadRatio:                 0.8,
-		ActiveConnections:         rs.MVCCAndConcurrency.ActiveClientConnections,
-		ReplicationFactor:         max(rs.ReplicationAndHA.ReplicationFactor, 1),
-		PruningEfficiency:         rs.PartitioningStrategy.PruningEfficiency,
-		TotalPartitions:           rs.PartitioningStrategy.TotalPartitionsCount,
-		ActivePartitions:          rs.PartitioningStrategy.ActivePartitionsCount,
-		ZipfAlpha:                 rs.WorkloadCharacteristics.ZipfAlpha,
-		TargetP95LatencyMS:        rs.InfrastructureConstraints.TargetP95LatencyMS,
-		ShardCount:                max(rs.Sharding.ShardCount, 1),
-		ShardImbalance:            max(rs.Sharding.HotspotImbalance, 0),
+		Schema:                     rs.Schema,
+		WriteRatio:                 0.2, // дефолт 80:20
+		ReadRatio:                  0.8,
+		ActiveConnections:          rs.MVCCAndConcurrency.ActiveClientConnections,
+		ReplicationFactor:          max(rs.ReplicationAndHA.ReplicationFactor, 1),
+		PruningEfficiency:          rs.PartitioningStrategy.PruningEfficiency,
+		TotalPartitions:            rs.PartitioningStrategy.TotalPartitionsCount,
+		ActivePartitions:           rs.PartitioningStrategy.ActivePartitionsCount,
+		ZipfAlpha:                  rs.WorkloadCharacteristics.ZipfAlpha,
+		TargetP95LatencyMS:         rs.InfrastructureConstraints.TargetP95LatencyMS,
+		ShardCount:                 max(rs.Sharding.ShardCount, 1),
+		ShardImbalance:             max(rs.Sharding.HotspotImbalance, 0),
 		CoordinatorOverheadPercent: max(rs.Sharding.CoordinatorOverheadPercent, 0),
-		HorizonMonths:             rs.Planning.HorizonMonths,
-		QPSGrowthPercentPerYear:   rs.Planning.QPSGrowthPercentPerYear,
-		DataGrowthPercentPerYear:  rs.Planning.DataGrowthPercentPerYear,
-		ConfidenceLevel:           defaultConfidence(rs.Planning.ConfidenceLevel),
-		UncertaintyCV:             defaultCV(rs.Planning.UncertaintyCV),
+		HorizonMonths:              rs.Planning.HorizonMonths,
+		QPSGrowthPercentPerYear:    rs.Planning.QPSGrowthPercentPerYear,
+		DataGrowthPercentPerYear:   rs.Planning.DataGrowthPercentPerYear,
+		ConfidenceLevel:            defaultConfidence(rs.Planning.ConfidenceLevel),
+		UncertaintyCV:              defaultCV(rs.Planning.UncertaintyCV),
 	}
 	if ps.ZipfAlpha == 0 {
 		ps.ZipfAlpha = 0.9
@@ -168,12 +173,15 @@ func Normalize(rs RawSpec) (PreparedSpec, error) {
 	ps.BloatFactor = 1 + rs.MVCCAndConcurrency.TargetDeadTupleRatio*bloatMagnitude
 
 	// 3) Суммарный объём данных.
-	ps.TotalDataSizeGB = computeTotalDataGB(rs, ps.BloatFactor)
+	ps.TotalDataSizeGB = computeTotalDataGB(rs, ps.Schema, ps.BloatFactor)
 
 	// 4) WAL: только операции записи амплифицируются в журнал предзаписи.
-	if rs.SchemaAndGrowth.AvgRowRawBytes > 0 && ps.WriteQPS > 0 {
-		bytesPerSec := ps.WriteQPS *
-			float64(rs.SchemaAndGrowth.AvgRowRawBytes) * walWriteFactor
+	rowBytes := int64(rs.SchemaAndGrowth.AvgRowRawBytes)
+	if ps.Schema != nil {
+		rowBytes = ps.Schema.AverageRowBytes()
+	}
+	if rowBytes > 0 && ps.WriteQPS > 0 {
+		bytesPerSec := ps.WriteQPS * float64(rowBytes) * walWriteFactor
 		ps.WALRateMBs = bytesPerSec / (1024 * 1024)
 	}
 
@@ -206,7 +214,10 @@ func (ps *PreparedSpec) parseReadWriteRatio(expr string) error {
 
 // computeTotalDataGB оценивает объём данных с учётом индексов, TOAST,
 // блота и удержания по retention.
-func computeTotalDataGB(rs RawSpec, bloat float64) float64 {
+func computeTotalDataGB(rs RawSpec, schemaProfile *schema.Profile, bloat float64) float64 {
+	if schemaProfile != nil {
+		return schemaProfile.TotalDataGB(bloat)
+	}
 	sg := rs.SchemaAndGrowth
 	totalBytes := float64(sg.DailyNewRecords) * float64(sg.AvgRowRawBytes) *
 		float64(sg.RetentionDays) * bloat

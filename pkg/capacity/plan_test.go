@@ -246,3 +246,20 @@ func BenchmarkPlanYAML(b *testing.B) {
 		}
 	}
 }
+
+func TestPlanYAMLWithSchema(t *testing.T) {
+	t.Parallel()
+
+	spec, err := os.ReadFile("../../examples/schema-spec.yaml")
+	if err != nil {
+		t.Fatalf("read schema spec: %v", err)
+	}
+	r, _, err := PlanYAML(spec, Options{})
+	if err != nil {
+		t.Fatalf("PlanYAML: %v", err)
+	}
+	if r.SchemaSource != "declared" || r.SchemaHash == "" || r.SchemaTables != 1 || r.SchemaIndexes != 2 {
+		t.Fatalf("schema report = source:%q hash:%q tables:%d indexes:%d",
+			r.SchemaSource, r.SchemaHash, r.SchemaTables, r.SchemaIndexes)
+	}
+}

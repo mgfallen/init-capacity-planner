@@ -96,6 +96,12 @@ func (rs *RawSpec) Validate() error {
 		}
 	}
 
+	if rs.Schema != nil {
+		if err := rs.Schema.Validate(); err != nil {
+			add("schema: %v", err)
+		}
+	}
+
 	// --- Партиционирование --------------------------------------------------
 	p := rs.PartitioningStrategy
 	if p.TotalPartitionsCount < 0 {

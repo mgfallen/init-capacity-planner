@@ -25,14 +25,16 @@ import (
 
 // runConfig — параметры запуска конвейера.
 type runConfig struct {
-	ConfigPath string
-	AgentAddr  string // адрес ml_service (gRPC); пусто/“local” — локальная политика
-	PolicyName string // модель в реестре сервиса: cql, heuristic, ...
-	DryRun     bool   // режим валидации без реального запуска Docker-теста
-	TimeIt     bool
-	Runs       int // число повторных микро-прогонов на конфигурацию
-	Episodes   int // число RG-эпизодов (rollout) для офлайн-датасета; 0 = legacy-путь
-	MicroCPU   int // ядра микроконтейнера (стенд), не зависят от аналитического base
+	ConfigPath      string
+	AgentAddr       string // адрес ml_service (gRPC); пусто/“local” — локальная политика
+	PolicyName      string // модель в реестре сервиса: cql, heuristic, ...
+	DryRun          bool   // режим валидации без реального запуска Docker-теста
+	TimeIt          bool
+	Runs            int // число повторных микро-прогонов на конфигурацию
+	Episodes        int // число RG-эпизодов (rollout) для офлайн-датасета; 0 = legacy-путь
+	MicroCPU        int // ядра микроконтейнера (стенд), не зависят от аналитического base
+	MicroMeasureSec int // длительность измеряемого прогона
+	MicroWarmupSec  int // прогрев перед измерением
 }
 
 const policyTimeout = 2 * time.Second
@@ -54,6 +56,8 @@ func parseFlags() runConfig {
 	flag.IntVar(&rc.Runs, "runs", 3, "repeated micro-test runs per config (for empirical SE)")
 	flag.IntVar(&rc.Episodes, "episodes", 1, "RL episodes (rollouts) per profile; 0 = legacy single Adjust")
 	flag.IntVar(&rc.MicroCPU, "micro-cpu", 2, "CPU cores of the micro-test container (test bench)")
+	flag.IntVar(&rc.MicroMeasureSec, "micro-measure-sec", 180, "measured micro-test duration in seconds")
+	flag.IntVar(&rc.MicroWarmupSec, "micro-warmup-sec", 30, "micro-test warmup duration in seconds")
 	flag.Parse()
 	if rc.ConfigPath == "" {
 		fmt.Fprintln(os.Stderr, "usage: capacity-planner -config <spec.yaml> [-agent addr|local] [-dry-run]")
@@ -133,8 +137,9 @@ func run(rc runConfig) error {
 		if runs < 1 {
 			runs = 1
 		}
-		samples, microErr := testbench.RunMicroTestsWithParams(
+		samples, microErr := testbench.RunMicroTestsWithSettings(
 			ctx, dp, int64(rc.MicroCPU), config.GetModelParams(), runs,
+			rc.MicroWarmupSec, rc.MicroMeasureSec,
 		)
 		if microErr != nil {
 			// Без Docker остаётся аналитическая оценка.
@@ -329,6 +334,10 @@ func emitReport(raw config.RawSpec, clusterSpec config.PreparedSpec,
 		APIVersion         string                      `json:"api_version"`
 		Kind               string                      `json:"kind"`
 		InputHash          string                      `json:"input_hash"`
+		SchemaSource       string                      `json:"schema_source,omitempty"`
+		SchemaHash         string                      `json:"schema_hash,omitempty"`
+		SchemaTables       int                         `json:"schema_tables,omitempty"`
+		SchemaIndexes      int                         `json:"schema_indexes,omitempty"`
 		ModelParams        config.ModelParams          `json:"model_params"`
 		HorizonMonths      int                         `json:"horizon_months"`
 		QPSGrowthPerYear   float64                     `json:"qps_growth_percent_per_year"`
@@ -364,10 +373,21 @@ func emitReport(raw config.RawSpec, clusterSpec config.PreparedSpec,
 	}
 	finalCluster := config.ClusterResources(plan.Vector, clusterSpec)
 	validation := capacity.ValidatePlan(finalCluster, base, recommended, up, micro)
+	schemaSource, schemaHash, schemaTables, schemaIndexes := "legacy", "", 0, 0
+	if raw.Schema != nil {
+		schemaSource = "declared"
+		schemaHash = raw.Schema.Hash()
+		schemaTables = raw.Schema.TableCount()
+		schemaIndexes = raw.Schema.IndexCount()
+	}
 	r := report{
 		APIVersion:        raw.APIVersion,
 		Kind:              raw.Kind,
 		InputHash:         raw.InputHash(),
+		SchemaSource:      schemaSource,
+		SchemaHash:        schemaHash,
+		SchemaTables:      schemaTables,
+		SchemaIndexes:     schemaIndexes,
 		ModelParams:       config.GetModelParams(),
 		HorizonMonths:     clusterSpec.HorizonMonths,
 		QPSGrowthPerYear:  clusterSpec.QPSGrowthPercentPerYear,

@@ -1,0 +1,24 @@
+apiVersion: capacity.ozon.ru/v1
+kind: CapacitySpec
+
+workload_characteristics:
+  peak_qps: 1000
+  read_write_ratio: "80:20"
+  avg_transaction_duration_ms: 15
+
+planning:
+  horizon_months: 3
+
+schema:
+  tables:
+    orders:
+      rows: 1000000
+      row_bytes: 256
+      columns:
+        - {name: tenant_id, type: bigint, not_null: true}
+        - {name: order_id, type: bigint, not_null: true}
+        - {name: customer_id, type: bigint}
+      primary_key: [tenant_id, order_id]
+      fillfactor: 90
+      indexes:
+        - {name: orders_customer_idx, columns: [tenant_id, customer_id], key_bytes: 16}

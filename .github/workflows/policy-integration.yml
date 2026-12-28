@@ -80,7 +80,15 @@ jobs:
               time.sleep(1)
           sys.exit("policy service did not start")
           PY
+      - name: Schema DDL and data smoke
+        run: |
+          set -euo pipefail
+          go run ./cmd/schema -config examples/schema-spec.yaml -ddl >/dev/null
+          go run ./cmd/schema -config examples/schema-spec.yaml -rows 2 >/dev/null
       - name: Run full plan with real PostgreSQL
+        env:
+          MICRO_MEASURE_SEC: ${{ github.event_name == 'pull_request' && '30' || '180' }}
+          MICRO_WARMUP_SEC: ${{ github.event_name == 'pull_request' && '10' || '30' }}
         run: |
           set -euo pipefail
           go run ./cmd/capacity-planner \
@@ -89,6 +97,8 @@ jobs:
             -policy "${{ matrix.policy }}" \
             -runs 1 \
             -episodes 0 \
+            -micro-measure-sec "$MICRO_MEASURE_SEC" \
+            -micro-warmup-sec "$MICRO_WARMUP_SEC" \
             > "reports/${{ matrix.name }}.json" \
             2> "reports/${{ matrix.name }}.log"
           cat "reports/${{ matrix.name }}.log"
@@ -111,9 +121,14 @@ jobs:
               "balanced", "overprovisioned", "underprovisioned"
           }, report["validation"]
           metrics = report["micro_metrics"]
+          print(name, "micro_metrics:", metrics, flush=True)
           assert metrics["p95_latency_ms"] > 0, metrics
           assert metrics.get("p95_samples", 0) > 0, metrics
           assert not metrics.get("p95_estimated", False), metrics
+          assert metrics.get("cache_hit_source") in {"measured", "measured_zero"}, metrics
+          target_qps = report["downscale"]["micro_qps"]
+          tolerance = max(0.2 * target_qps, 1.0)
+          assert abs(metrics["qps"] - target_qps) <= tolerance, (metrics["qps"], target_qps)
           print(name, report["final_vector"], report["validation"]["verdict"])
           PY
       - name: Upload report
